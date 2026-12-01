@@ -26,6 +26,10 @@ This tool supports my decisions. It never trades on its own unless I explicitly 
 |---|---|---|
 | **Trading horizon** | **Swing (days to weeks)** and **long-term (about 18 months)** | Ship two default model profiles (below). **Daily bars are enough**, so no intraday data is needed. Backtests use holding periods of about 5–60 trading days (swing) and 6–18 months (long-term). |
 | **Data budget** | **Free tiers only** (for now) | Everything must run on free sources. Paid vendors sit behind the same adapter interface, so they can be switched on later without a rewrite. |
+| **Universe** | **My watchlist + the S&P 500**, US stocks | Refresh once a day after the close. Watchlist stocks get full news and social coverage. The rest of the S&P 500 gets prices, technicals and fundamentals for screening. Allow screening candidates to be promoted to the watchlist. |
+| **Front end** | **Streamlit MVP first** | Build the Phase 1–5 dashboard in Streamlit, on top of a clean FastAPI/service layer, so a Next.js UI can replace it later without touching the backend. |
+| **Hosting** | **A free cloud tier** (e.g., Oracle Cloud Always Free) | Must run within small, free resources. Use Docker Compose, keep the memory footprint small, use Tailscale for private access, and back up nightly to free object storage. |
+| **Brokerage** | **Eventually auto-trade** | Early phases: CSV holdings import plus paper trading. Late phase: automated execution through a broker API (e.g., Alpaca, which has free paper trading). It must pass a paper-trading period first, with hard position and loss limits, a manual kill switch, and full audit logging. Keep the order/execution layer behind an interface from the start. |
 
 **Two default model profiles:**
 - **Swing (days–weeks):** technicals and momentum weighted higher, plus news and earnings catalysts. Fast time decay (news half-life of hours to days). Exits on stop or target, or after a maximum hold of about 60 trading days.
@@ -331,11 +335,11 @@ Each phase should end with working, tested, demo-able software.
 ## 12. Open Questions (Claude Code: ask me these first)
 
 1. ~~**Trading horizon**~~ **Answered:** swing (days to weeks) and long-term (~18 months). See Section 1a.
-2. **Universe:** US stocks only? ETFs? International? Crypto? How many tickers (a 20-stock watchlist or the full Russell 3000)?
+2. ~~**Universe**~~ **Answered:** watchlist + S&P 500, US stocks. See Section 1a.
 3. ~~**Monthly budget for data and APIs**~~ **Answered:** free tiers only for now. See Section 1a.
 4. **Users:** only me, or might others use it later?
-5. **Brokerage:** which broker do I use, and do I want read-only portfolio import now and/or automated execution later?
-6. **Hosting preference:** VPS, home server, or managed cloud?
+5. **Brokerage:** ~~import or execution?~~ **Answered:** eventually auto-trade (paper first). Still to ask: *which broker do I use today?*
+6. ~~**Hosting preference**~~ **Answered:** free cloud tier. See Section 1a.
 7. **Notifications:** preferred alert channels?
 8. **Sources I already trust:** specific outlets, journalists, subreddits or X accounts to seed the source registry with.
-9. **Front end:** a quick Streamlit MVP first, or straight to a polished Next.js UI?
+9. ~~**Front end**~~ **Answered:** Streamlit MVP first. See Section 1a.

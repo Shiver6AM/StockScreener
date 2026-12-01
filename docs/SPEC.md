@@ -20,6 +20,35 @@ This tool supports my decisions. It never trades on its own unless I explicitly 
 
 ---
 
+## 1a. Decisions So Far
+
+| Decision | Answer | What it means for the design |
+|---|---|---|
+| **Trading horizon** | **Swing (days to weeks)** and **long-term (about 18 months)** | Ship two default model profiles (below). **Daily bars are enough**, so no intraday data is needed. Backtests use holding periods of about 5–60 trading days (swing) and 6–18 months (long-term). |
+| **Data budget** | **Free tiers only** (for now) | Everything must run on free sources. Paid vendors sit behind the same adapter interface, so they can be switched on later without a rewrite. |
+
+**Two default model profiles:**
+- **Swing (days–weeks):** technicals and momentum weighted higher, plus news and earnings catalysts. Fast time decay (news half-life of hours to days). Exits on stop or target, or after a maximum hold of about 60 trading days.
+- **Long-term (~18 months):** fundamentals weighted highest (valuation, growth, quality, estimate revisions, insider buying). Technicals used mainly for entry timing and trend confirmation. Slow decay (weeks to months). Social sentiment weighted low by default.
+
+**What "free tiers only" means for each data type.** Claude Code: verify the current free-tier limits of each vendor, because they change often.
+
+| Need | Free approach | Limitation to design around |
+|---|---|---|
+| Daily price history | Tiingo free tier, Alpha Vantage free tier, Stooq; `yfinance` as a prototyping fallback | Request and symbol limits mean **aggressive local caching** and a modest universe (e.g., a watchlist plus the S&P 500, updated once a day after market close). |
+| Fundamentals, filings, insider trades | **SEC EDGAR** (XBRL "company facts" API, filings index, Form 4) | Free and complete. Includes filing dates, which gives point-in-time data. This becomes the **backbone** of the long-term profile. |
+| Earnings dates and surprises | Finnhub free tier, or derived from EDGAR filings | Consensus estimates are limited on free tiers. Fall back to growth vs. prior periods. |
+| News | Finnhub free company news, Marketaux free tier, outlet RSS feeds | **Little free historical news.** Start archiving news **from day one** so the history builds up over time. Until then, news backtests only cover the recent window. |
+| Social | Reddit API (personal, non-commercial use) | X has no useful free read access, so X is **deferred**. Facebook and Instagram are deferred. Check what StockTwits currently offers. |
+| Sentiment / NLP | **FinBERT running locally** (free) | The Claude API is **paid**. Make it an optional feature that is **off by default**, with a monthly spend cap, for summaries and event classification. |
+| Macro | FRED API (free) | None of note. |
+| Delisted stocks (survivorship bias) | Very limited for free | Document this bias clearly in backtest results. Keep the design ready to add a paid source later. |
+| Hosting | Run locally with Docker, or a home PC or always-free cloud tier | See Section 5. |
+
+**Backtesting consequence:** technical and fundamental backtests can go back many years using free data. News and social backtests are limited to the period the tool has been archiving, plus whatever history the free APIs return. The backtest UI should show **data coverage per component** for the chosen period, so results aren't misleading.
+
+---
+
 ## 2. Core Components
 
 ### 2.1 News & Social Ingestion Engine
@@ -301,9 +330,9 @@ Each phase should end with working, tested, demo-able software.
 
 ## 12. Open Questions (Claude Code: ask me these first)
 
-1. **Trading horizon:** day trading, swing trading (days to weeks), or long-term investing? This drives data granularity, decay rates and default weights.
+1. ~~**Trading horizon**~~ **Answered:** swing (days to weeks) and long-term (~18 months). See Section 1a.
 2. **Universe:** US stocks only? ETFs? International? Crypto? How many tickers (a 20-stock watchlist or the full Russell 3000)?
-3. **Monthly budget for data and APIs:** $0 (free tiers only), ~$50, ~$200, or more? This decides which news, social and price vendors are realistic.
+3. ~~**Monthly budget for data and APIs**~~ **Answered:** free tiers only for now. See Section 1a.
 4. **Users:** only me, or might others use it later?
 5. **Brokerage:** which broker do I use, and do I want read-only portfolio import now and/or automated execution later?
 6. **Hosting preference:** VPS, home server, or managed cloud?

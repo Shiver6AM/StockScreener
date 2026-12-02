@@ -257,3 +257,193 @@ def build_score_history(
         hovermode="x unified",
     )
     return fig
+
+
+# --- backtests ---------------------------------------------------------------------------
+STRATEGY, BENCH = "#2563eb", "#94a3b8"
+SERIES = ["#2563eb", "#f59e0b", "#16a34a", "#db2777", "#7c3aed", "#0891b2"]
+
+
+def build_equity_curve(
+    curve: dict[str, Any], benchmark_label: str, currency: str, log: bool = False
+) -> go.Figure:
+    """Portfolio value vs the benchmark (top) and the drop from the last high (bottom)."""
+    fig = make_subplots(
+        rows=2, cols=1, shared_xaxes=True, row_heights=[0.72, 0.28], vertical_spacing=0.04
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=curve["dates"],
+            y=curve["benchmark"],
+            name=f"{benchmark_label} (buy and hold)",
+            line={"color": BENCH, "width": 1.5},
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=curve["dates"],
+            y=curve["equity"],
+            name="Strategy",
+            line={"color": STRATEGY, "width": 2},
+            customdata=curve.get("positions"),
+            hovertemplate="%{y:,.0f} (%{customdata} positions)<extra>Strategy</extra>",
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=curve["dates"],
+            y=curve["drawdown"],
+            name="Drop from high",
+            fill="tozeroy",
+            line={"color": DOWN, "width": 1},
+            hovertemplate="%{y:.1f}%<extra>Drop from high</extra>",
+        ),
+        row=2,
+        col=1,
+    )
+    fig.update_yaxes(title_text=currency, type="log" if log else "linear", row=1, col=1)
+    fig.update_yaxes(title_text="Drop %", row=2, col=1)
+    fig.update_layout(
+        height=480,
+        margin={"l": 10, "r": 10, "t": 10, "b": 10},
+        legend={"orientation": "h", "y": 1.06},
+        hovermode="x unified",
+    )
+    return fig
+
+
+def build_yearly(years: list[dict[str, Any]], benchmark_label: str) -> go.Figure:
+    labels = [f"{y['year']}{'*' if y.get('partial') else ''}" for y in years]
+    fig = go.Figure(
+        [
+            go.Bar(
+                x=labels, y=[y["strategy"] for y in years], name="Strategy", marker_color=STRATEGY
+            ),
+            go.Bar(
+                x=labels,
+                y=[y["benchmark"] for y in years],
+                name=benchmark_label,
+                marker_color=BENCH,
+            ),
+        ]
+    )
+    fig.update_layout(
+        barmode="group",
+        height=300,
+        yaxis_title="Return %",
+        margin={"l": 10, "r": 10, "t": 10, "b": 10},
+        legend={"orientation": "h", "y": 1.1},
+    )
+    return fig
+
+
+def build_rating_returns(by_rating: list[dict[str, Any]], horizon: int) -> go.Figure:
+    """Average return vs the average stock, over the next `horizon` sessions, by rating."""
+    rows = [r for r in by_rating if r.get("avg_excess_return") is not None]
+    fig = go.Figure(
+        go.Bar(
+            x=[r["rating"] for r in rows],
+            y=[r["avg_excess_return"] for r in rows],
+            marker_color=[RATING_COLORS.get(r["rating"], NEUTRAL) for r in rows],
+            text=[f"{r['avg_excess_return']:+.2f}%" for r in rows],
+            textposition="outside",
+            customdata=[r["observations"] for r in rows],
+            hovertemplate="%{x}: %{y:+.2f}% (%{customdata} stock-days)<extra></extra>",
+        )
+    )
+    fig.add_hline(y=0, line_color="#cbd5e1")
+    fig.update_layout(
+        height=300,
+        yaxis_title=f"vs average stock, next {horizon} sessions (%)",
+        margin={"l": 10, "r": 10, "t": 20, "b": 10},
+    )
+    return fig
+
+
+def build_ic_bars(parts: list[dict[str, Any]]) -> go.Figure:
+    """Mean information coefficient of each part of the model (higher = more predictive)."""
+    rows = [p for p in parts if p.get("mean_ic") is not None]
+    rows.sort(key=lambda p: p["mean_ic"])
+    fig = go.Figure(
+        go.Bar(
+            orientation="h",
+            y=[p["label"] for p in rows],
+            x=[p["mean_ic"] for p in rows],
+            marker_color=[UP if p["mean_ic"] > 0 else DOWN for p in rows],
+            customdata=[[p["t_stat"], p["positive_share"], p["days"]] for p in rows],
+            hovertemplate="%{y}: IC %{x:.3f} · t %{customdata[0]} · positive on "
+            "%{customdata[1]}% of %{customdata[2]} days<extra></extra>",
+        )
+    )
+    fig.add_vline(x=0, line_color="#cbd5e1")
+    fig.update_layout(
+        height=120 + 24 * len(rows),
+        xaxis_title="Average information coefficient",
+        margin={"l": 10, "r": 10, "t": 10, "b": 30},
+    )
+    return fig
+
+
+def build_compare(runs: list[dict[str, Any]]) -> go.Figure:
+    """Equity curves rebased to 100, with the first run's benchmark for reference."""
+    fig = go.Figure()
+    if runs:
+        c0 = runs[0]["curve"]
+        fig.add_trace(
+            go.Scatter(
+                x=c0["dates"],
+                y=c0["benchmark"],
+                name="Benchmark",
+                line={"color": BENCH, "width": 1.5, "dash": "dot"},
+            )
+        )
+    for i, r in enumerate(runs):
+        fig.add_trace(
+            go.Scatter(
+                x=r["curve"]["dates"],
+                y=r["curve"]["equity"],
+                name=f"#{r['id']} {r['name']}"[:60],
+                line={"color": SERIES[i % len(SERIES)], "width": 2},
+            )
+        )
+    fig.update_layout(
+        height=420,
+        yaxis_title="Value (start = 100)",
+        margin={"l": 10, "r": 10, "t": 10, "b": 10},
+        legend={"orientation": "h", "y": -0.15},
+        hovermode="x unified",
+    )
+    return fig
+
+
+def build_event_study(types: list[dict[str, Any]], excess: bool = False) -> go.Figure:
+    """Average return after each kind of event, at each horizon (bought at the next open)."""
+    key = "mean_excess" if excess else "mean"
+    fig = go.Figure()
+    for i, t in enumerate(types):
+        hs = [h for h in t["horizons"] if h.get(key) is not None]
+        fig.add_trace(
+            go.Scatter(
+                x=[h["h"] for h in hs],
+                y=[h[key] for h in hs],
+                mode="lines+markers",
+                name=f"{t['label']} ({t['count']})"[:70],
+                line={"color": SERIES[i % len(SERIES)]},
+                customdata=[[h["n"], h["hit_rate"]] for h in hs],
+                hovertemplate="after %{x} sessions: %{y:+.2f}% · %{customdata[1]}% rose "
+                "(%{customdata[0]} cases)<extra></extra>",
+            )
+        )
+    fig.add_hline(y=0, line_color="#cbd5e1")
+    fig.update_layout(
+        height=360,
+        xaxis_title="Sessions after the event",
+        yaxis_title=("vs benchmark" if excess else "Average return") + " (%)",
+        margin={"l": 10, "r": 10, "t": 10, "b": 10},
+        legend={"orientation": "h", "y": -0.2},
+    )
+    return fig

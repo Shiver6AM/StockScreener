@@ -105,3 +105,20 @@ def test_scoring_sections_and_insights() -> None:
     }
     notes = " ".join(guide.score_insights(res))
     assert "66" in notes and "technical" in notes and "news sentiment" in notes
+
+
+def test_backtest_sections_and_terms() -> None:
+    e = guide.entries()
+    for key in (
+        "backtest.setup",
+        "backtest.results",
+        "backtest.walk_forward",
+        "backtest.attribution",
+        "backtest.compare",
+        "backtest.events",
+        "backtest.time_machine",
+    ):
+        assert f"section:{key}" in e
+    covered = {c for t in guide.terms() for c in t.covers}
+    for c in ("backtest:sharpe", "backtest:max_drawdown", "backtest:survivorship", "backtest:ic"):
+        assert c in covered

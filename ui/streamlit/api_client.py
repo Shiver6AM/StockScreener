@@ -238,3 +238,28 @@ class ApiClient:
         clean = {k: v for k, v in params.items() if v not in (None, "", [])}
         result: dict[str, Any] = self._request("GET", "/screener", params=clean)
         return result
+
+    # --- backtests ---------------------------------------------------------------------
+    def backtest_options(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/backtests/options")
+        return result
+
+    def create_backtest(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/backtests", json=body)
+        return result
+
+    def backtests(self, mode: str | None = None) -> list[dict[str, Any]]:
+        params = {"mode": mode} if mode else {}
+        result: list[dict[str, Any]] = self._request("GET", "/backtests", params=params)
+        return result
+
+    def backtest(self, run_id: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", f"/backtests/{run_id}")
+        return result
+
+    def delete_backtest(self, run_id: int) -> None:
+        self._request("DELETE", f"/backtests/{run_id}")
+
+    def compare_backtests(self, ids: list[int]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/backtests/compare", params={"ids": ids})
+        return result

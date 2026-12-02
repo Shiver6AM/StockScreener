@@ -492,7 +492,54 @@ def score_history_bands() -> go.Figure:
     return fig
 
 
+def backtest_example() -> go.Figure:
+    """An illustrative strategy vs index curve with its drawdown (made-up numbers)."""
+    from charts import build_equity_curve
+
+    n = 260
+    strat, bench, peak, dd = [], [], 0.0, []
+    for i in range(n):
+        s = 100_000 * (1 + 0.0006 * i + 0.06 * math.sin(i / 19) - (0.08 if 120 < i < 150 else 0))
+        b = 100_000 * (1 + 0.0005 * i + 0.04 * math.sin(i / 25))
+        strat.append(s)
+        bench.append(b)
+        peak = max(peak, s)
+        dd.append(100 * (s / peak - 1))
+    dates = [f"2024-{1 + i // 22:02d}-{1 + i % 22:02d}" for i in range(n)]
+    fig = build_equity_curve(
+        {
+            "dates": dates,
+            "equity": strat,
+            "benchmark": bench,
+            "drawdown": dd,
+            "positions": [10] * n,
+        },
+        "Index",
+        "CAD",
+    )
+    fig.update_layout(height=320)
+    return fig
+
+
+def rating_returns_example() -> go.Figure:
+    """What a working model looks like: higher ratings did better afterwards."""
+    from charts import build_rating_returns
+
+    return build_rating_returns(
+        [
+            {"rating": "Strong Buy", "avg_excess_return": 0.9, "observations": 800},
+            {"rating": "Buy", "avg_excess_return": 0.4, "observations": 2400},
+            {"rating": "Hold", "avg_excess_return": 0.0, "observations": 6000},
+            {"rating": "Sell", "avg_excess_return": -0.3, "observations": 2100},
+            {"rating": "Strong Sell", "avg_excess_return": -0.8, "observations": 700},
+        ],
+        20,
+    )
+
+
 VISUALS: dict[str, Callable[[], go.Figure]] = {
+    "backtest_example": backtest_example,
+    "rating_returns": rating_returns_example,
     "score_waterfall": score_waterfall,
     "score_history_bands": score_history_bands,
     "candle_anatomy": candle_anatomy,

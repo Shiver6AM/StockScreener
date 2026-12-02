@@ -7,12 +7,13 @@ import logging
 from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
-from arq import cron
+from arq import cron, func
 from arq.connections import RedisSettings
 
 from stockscreener.config import get_settings
 from stockscreener.workers.jobs import (
     backfill_security,
+    backtest_job,
     bootstrap,
     daily_fx,
     daily_prices,
@@ -35,6 +36,11 @@ async def on_startup(ctx: dict[str, Any]) -> None:
     # No fixed job id: ARQ remembers finished job ids for an hour, which silently dropped the
     # bootstrap after quick successive restarts. Duplicates are prevented by a lock instead.
     await ctx["redis"].enqueue_job("bootstrap")
+    # Backtests cut off by a restart (e.g. an automatic deploy) start again from scratch
+    from stockscreener.backtest.service import requeue_interrupted
+
+    for run_id in await requeue_interrupted():
+        await ctx["redis"].enqueue_job("backtest_job", run_id)
 
 
 class WorkerSettings:
@@ -53,6 +59,7 @@ class WorkerSettings:
         sec_daily,
         yahoo_fundamentals,
         score_universe_job,
+        func(backtest_job, timeout=6 * 3600),
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(heartbeat, second=0, run_at_startup=True),  # every minute

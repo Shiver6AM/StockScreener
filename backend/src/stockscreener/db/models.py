@@ -472,3 +472,31 @@ class Score(Base):
     computed_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class BacktestRun(Base):
+    """A saved backtest (portfolio, event study or time machine). The model config and all
+    settings are copied in, so a run can always be explained even after the model changes."""
+
+    __tablename__ = "backtest_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="SET NULL")
+    )
+    model_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_versions.id", ondelete="SET NULL")
+    )
+    mode: Mapped[str] = mapped_column(String(16))  # portfolio | event_study | time_machine
+    name: Mapped[str] = mapped_column(String(120))
+    spec: Mapped[dict[str, object]] = mapped_column(JSONB)  # BacktestSpec
+    model_config_snapshot: Mapped[dict[str, object]] = mapped_column(JSONB)  # ModelConfig
+    status: Mapped[str] = mapped_column(String(12), server_default="queued")
+    progress: Mapped[float] = mapped_column(Float, server_default="0")
+    stage: Mapped[str | None] = mapped_column(String(200))
+    error: Mapped[str | None] = mapped_column(Text)
+    results: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

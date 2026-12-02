@@ -143,15 +143,18 @@ def warnings(
     if config.category_weight("news") > 0 and (
         fn is None or date.fromisoformat(str(fn)) > spec.start + timedelta(days=30)
     ):
-        when = f"from {fn}" if fn else "at all for these stocks"
-        out.append(
-            _warn(
-                "info",
-                f"News is only available {when}. Before that the news weight is shared out to "
-                "the other categories, so that part of the test checks technicals and "
-                "fundamentals only.",
+        if fn:
+            text = (
+                f"News is only available from {fn}. Before that the news weight is shared out "
+                "to the other categories, so that part of the test checks technicals and "
+                "fundamentals only."
             )
-        )
+        else:
+            text = (
+                "There's no news for these stocks in this period, so the news weight is shared "
+                "out to the other categories: this test checks technicals and fundamentals only."
+            )
+        out.append(_warn("info", text))
     yrs = cov.get("years")
     if config.category_weight("fundamental") > 0 and isinstance(yrs, list) and yrs:
         days = sum(int(y["stock_days"]) for y in yrs)

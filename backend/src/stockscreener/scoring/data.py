@@ -2,7 +2,7 @@
 the PointInTimeView filters again on each `as_of`."""
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -97,6 +97,46 @@ async def load_pit_data(
             SignalObs(st, d, float(sc), val, avail, det if isinstance(det, dict) else None)
         )
 
+    news = await load_news(db, ids, start - timedelta(days=NEWS_LOOKBACK_DAYS + 1), until)
+
+    market_of = {s.id: s.market for s in securities}
+    bar_rows = (
+        await db.execute(
+            select(PriceBar.security_id, PriceBar.date, PriceBar.close, PriceBar.volume).where(
+                PriceBar.security_id.in_(ids),
+                PriceBar.date >= (start - timedelta(days=40)).date(),
+                PriceBar.date <= until.date(),
+            )
+        )
+    ).all()
+    bars: dict[int, list[BarObs]] = {i: [] for i in ids}
+    for sid, d, close, vol in bar_rows:
+        avail = session_close_utc(market_of[sid], d)
+        if avail <= until:
+            bars[sid].append(BarObs(d, float(close), float(vol), avail))
+
+    fx: list[FxObs] = []
+    if any(s.currency == "CAD" for s in securities):
+        fx = await load_fx_obs(db, (start - timedelta(days=14)).date(), until)
+    earnings = await load_earnings(db, ids, (start - timedelta(days=1)).date(), until)
+
+    return {
+        s.id: PitData(
+            security_ref(s),
+            signals=signals[s.id],
+            news=news[s.id],
+            bars=bars[s.id],
+            fx=fx,
+            earnings=earnings[s.id],
+        )
+        for s in securities
+    }
+
+
+async def load_news(
+    db: AsyncSession, ids: Sequence[int], since: datetime, until: datetime
+) -> dict[int, list[NewsRecord]]:
+    """Scored, de-duplicated articles linked to `ids`, published in (since, until]."""
     news_rows = (
         await db.execute(
             select(
@@ -122,7 +162,7 @@ async def load_pit_data(
             .outerjoin(NewsAuthor, NewsAuthor.id == NewsItem.author_id)
             .where(
                 NewsItemLink.security_id.in_(ids),
-                NewsItem.available_at > start - timedelta(days=NEWS_LOOKBACK_DAYS + 1),
+                NewsItem.available_at > since,
                 NewsItem.available_at <= until,
                 NewsItem.dup_of.is_(None),
                 NewsItem.sentiment.is_not(None),
@@ -152,36 +192,28 @@ async def load_pit_data(
             )
         )
 
-    market_of = {s.id: s.market for s in securities}
-    bar_rows = (
+    return news
+
+
+async def load_fx_obs(db: AsyncSession, since: date, until: datetime) -> list[FxObs]:
+    """USD/CAD rates from `since`, each known from 17:00 Toronto on its date."""
+    out: list[FxObs] = []
+    for d, rate in (
         await db.execute(
-            select(PriceBar.security_id, PriceBar.date, PriceBar.close, PriceBar.volume).where(
-                PriceBar.security_id.in_(ids),
-                PriceBar.date >= (start - timedelta(days=40)).date(),
-                PriceBar.date <= until.date(),
+            select(FxRate.date, FxRate.rate).where(
+                FxRate.pair == "USDCAD", FxRate.date >= since, FxRate.date <= until.date()
             )
         )
-    ).all()
-    bars: dict[int, list[BarObs]] = {i: [] for i in ids}
-    for sid, d, close, vol in bar_rows:
-        avail = session_close_utc(market_of[sid], d)
-        if avail <= until:
-            bars[sid].append(BarObs(d, float(close), float(vol), avail))
+    ).all():
+        if fx_available_at(d) <= until:
+            out.append(FxObs(d, float(rate), fx_available_at(d)))
+    return out
 
-    fx: list[FxObs] = []
-    if any(s.currency == "CAD" for s in securities):
-        for d, rate in (
-            await db.execute(
-                select(FxRate.date, FxRate.rate).where(
-                    FxRate.pair == "USDCAD",
-                    FxRate.date >= (start - timedelta(days=14)).date(),
-                    FxRate.date <= until.date(),
-                )
-            )
-        ).all():
-            if fx_available_at(d) <= until:
-                fx.append(FxObs(d, float(rate), fx_available_at(d)))
 
+async def load_earnings(
+    db: AsyncSession, ids: Sequence[int], since: date, until: datetime
+) -> dict[int, list[EarningsObs]]:
+    """Earnings dates on or after `since`, each with when it could first have been known."""
     earn_rows = (
         await db.execute(
             select(
@@ -189,10 +221,7 @@ async def load_pit_data(
                 EarningsEvent.event_date,
                 EarningsEvent.status,
                 EarningsEvent.updated_at,
-            ).where(
-                EarningsEvent.security_id.in_(ids),
-                EarningsEvent.event_date >= (start - timedelta(days=1)).date(),
-            )
+            ).where(EarningsEvent.security_id.in_(ids), EarningsEvent.event_date >= since)
         )
     ).all()
     earnings: dict[int, list[EarningsObs]] = {i: [] for i in ids}
@@ -200,15 +229,4 @@ async def load_pit_data(
         known = earnings_known_at(d, status, updated)
         if known <= until:
             earnings[sid].append(EarningsObs(d, known))
-
-    return {
-        s.id: PitData(
-            security_ref(s),
-            signals=signals[s.id],
-            news=news[s.id],
-            bars=bars[s.id],
-            fx=fx,
-            earnings=earnings[s.id],
-        )
-        for s in securities
-    }
+    return earnings

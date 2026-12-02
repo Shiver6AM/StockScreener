@@ -13,7 +13,7 @@ TRADING_DAYS = 252
 def _r(x: float | None, nd: int = 2) -> float | None:
     if x is None or not math.isfinite(x):
         return None
-    return round(x, nd)
+    return round(float(x), nd)
 
 
 def drawdowns(values: np.ndarray) -> np.ndarray:

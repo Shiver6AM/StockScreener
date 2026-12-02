@@ -85,3 +85,23 @@ def test_every_visual_reference_exists_and_sections_are_illustrated() -> None:
     for k in guide_visuals.VISUALS:
         fig = guide_visuals.visual(k)
         assert fig is not None and (fig.data or fig.layout.shapes)
+
+
+def test_scoring_sections_and_insights() -> None:
+    e = guide.entries()
+    for key in ("score.overview", "score.breakdown", "score.history", "models.editor", "screener"):
+        body = e[f"section:{key}"].body
+        assert "### What you're looking at" in body and "### Watch out for" in body
+    res = {
+        "composite": 66.0,
+        "rating": "Buy",
+        "confidence": 70,
+        "profile": {"name": "Swing"},
+        "categories": [
+            {"key": "technical", "label": "Technical", "score": 0.5, "points": 12.0},
+            {"key": "news", "label": "News sentiment", "score": None, "points": 0.0},
+        ],
+        "contributions": [{"label": "RSI (14)", "points": 4.0}],
+    }
+    notes = " ".join(guide.score_insights(res))
+    assert "66" in notes and "technical" in notes and "news sentiment" in notes

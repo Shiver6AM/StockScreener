@@ -18,7 +18,7 @@ class ApiError(Exception):
 class ApiClient:
     def __init__(self, token: str | None = None, base_url: str = API_BASE_URL) -> None:
         headers = {"Authorization": f"Bearer {token}"} if token else {}
-        self._client = httpx.Client(base_url=base_url, headers=headers, timeout=15)
+        self._client = httpx.Client(base_url=base_url, headers=headers, timeout=60)
 
     def _request(self, method: str, path: str, **kwargs: Any) -> Any:
         try:
@@ -160,4 +160,81 @@ class ApiClient:
 
     def update_news_author(self, author_id: int, body: dict[str, Any]) -> dict[str, Any]:
         result: dict[str, Any] = self._request("PATCH", f"/news/authors/{author_id}", json=body)
+        return result
+
+    # --- scoring models ------------------------------------------------------------------
+    def models(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", "/models")
+        return result
+
+    def model_catalog(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/models/catalog")
+        return result
+
+    def create_model(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/models", json=body)
+        return result
+
+    def archive_model(self, profile_id: int) -> None:
+        self._request("DELETE", f"/models/{profile_id}")
+
+    def model_versions(self, profile_id: int) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", f"/models/{profile_id}/versions")
+        return result
+
+    def save_model_version(
+        self, profile_id: int, config: dict[str, Any], note: str | None
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "POST", f"/models/{profile_id}/versions", json={"config": config, "note": note}
+        )
+        return result
+
+    def rollback_model(self, profile_id: int, version_id: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "POST", f"/models/{profile_id}/rollback", json={"version_id": version_id}
+        )
+        return result
+
+    def compare_versions(self, a: int, b: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/models/compare", params={"a": a, "b": b})
+        return result
+
+    def preview_model(
+        self, config: dict[str, Any], compare_profile_id: int | None = None
+    ) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "POST",
+            "/models/preview",
+            json={"config": config, "compare_profile_id": compare_profile_id},
+        )
+        return result
+
+    # --- scores ------------------------------------------------------------------------
+    def score(self, symbol: str, profile_id: int | None = None) -> dict[str, Any]:
+        params = {"profile_id": profile_id} if profile_id else {}
+        result: dict[str, Any] = self._request("GET", f"/securities/{symbol}/score", params=params)
+        return result
+
+    def score_history(
+        self, symbol: str, profile_id: int | None = None, days: int = 365
+    ) -> dict[str, Any]:
+        params: dict[str, Any] = {"days": days}
+        if profile_id:
+            params["profile_id"] = profile_id
+        result: dict[str, Any] = self._request(
+            "GET", f"/securities/{symbol}/score-history", params=params
+        )
+        return result
+
+    def watchlist_scores(self, watchlist_id: int, profile_id: int | None = None) -> dict[str, Any]:
+        params = {"profile_id": profile_id} if profile_id else {}
+        result: dict[str, Any] = self._request(
+            "GET", f"/scores/watchlist/{watchlist_id}", params=params
+        )
+        return result
+
+    def screener(self, **params: Any) -> dict[str, Any]:
+        clean = {k: v for k, v in params.items() if v not in (None, "", [])}
+        result: dict[str, Any] = self._request("GET", "/screener", params=clean)
         return result

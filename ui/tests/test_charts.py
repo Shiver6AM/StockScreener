@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "streamlit"))
 
-from charts import build_chart
+from charts import build_chart, build_score_history, build_waterfall
 
 
 def _payload() -> dict:
@@ -69,3 +69,22 @@ def test_chart_traces_follow_toggles() -> None:
     names2 = [t.name for t in fig2.data]
     assert "Candlestick bearish" in names2
     assert "bullish" not in names2  # doji (neutral) never drawn
+
+
+def test_waterfall_starts_at_50_and_groups_small_signals() -> None:
+    contribs = [{"label": f"S{i}", "points": 5.0 - i} for i in range(15)]
+    fig = build_waterfall(contribs, top_n=5)
+    wf = fig.data[0]
+    assert wf.y[0] == "Neutral start" and wf.x[0] == 50
+    assert "10 smaller signals" in list(wf.y) and list(wf.measure)[-1] == "total"
+
+
+def test_score_history_has_bands_score_and_price() -> None:
+    pts = [
+        {"date": f"2026-01-0{i}", "composite": 50 + i, "rating": "Hold", "confidence": 60}
+        for i in range(1, 6)
+    ]
+    th = {"strong_buy": 70, "buy": 58, "sell": 42, "strong_sell": 30}
+    fig = build_score_history(pts, th, {"dates": ["2026-01-01"], "close": [10.0]})
+    assert [t.name for t in fig.data] == ["Price", "Score"]
+    assert len(fig.layout.shapes) == 5

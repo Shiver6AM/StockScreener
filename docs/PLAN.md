@@ -72,14 +72,16 @@
 
 ## Phase 4: Scoring model + model editor
 
-- [ ] `PointInTimeView`: the only data access path for scoring
-- [ ] `ModelConfig` schema (weight tree, decay, normalization, rules, thresholds) + versioning
-- [ ] Seed profiles: **Swing (days–weeks)** and **Long-term (~18 months)**
-- [ ] `score()` pure function with contribution breakdown and confidence
-- [ ] `score_universe` job; `scores` hypertable
-- [ ] UI: composite score + rating on watchlist and stock page; waterfall breakdown with evidence links; score history over price
-- [ ] UI: model editor (tree with sliders, live preview on a sample of stocks, save as new version, compare versions, roll back)
-- [ ] Screener page across the universe
+- [x] `PointInTimeView`: the only data access path for scoring
+- [x] `ModelConfig` schema (weight tree, decay, normalization, rules, thresholds) + versioning
+- [x] Seed profiles: **Swing (days–weeks)** and **Long-term (~18 months)**
+- [x] `score()` pure function with contribution breakdown and confidence
+- [x] `score_universe` job; `scores` hypertable
+- [x] UI: composite score + rating on watchlist and stock page; waterfall breakdown with evidence links; score history over price
+- [x] UI: model editor (tree with sliders, live preview on a sample of stocks, save as new version, compare versions, roll back)
+- [x] Screener page across the universe
+
+**Status:** built; look-ahead suite in `tests/lookahead` (future data never changes a score; history = live score at each close). Verified on the demo data in the browser: scoring all 565 tracked stocks under both models takes ~13 s, a year of score history ~0.3 s. Design in ADR 0005.
 
 **Done when:** spec §11 success criteria are met. I can change a weight and see scores update, then save a named profile.
 

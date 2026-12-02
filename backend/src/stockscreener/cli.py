@@ -136,5 +136,11 @@ def data_signals() -> None:
     _run_job("signals_all")
 
 
+@data_app.command("scores")
+def data_scores() -> None:
+    """Store every active model's scores for tracked securities (screener)."""
+    _run_job("score_universe_job")
+
+
 if __name__ == "__main__":
     app()

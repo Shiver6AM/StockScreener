@@ -166,6 +166,7 @@ def score(security: Security, as_of: datetime, data: PointInTimeView, config: Mo
 - `ScoreResult` contains the composite (0–100), rating, confidence, and a **contribution breakdown** (each signal's weighted contribution, with links to the evidence).
 - Two seeded profiles: **Swing (days–weeks)** and **Long-term (~18 months)**.
 - Each user has their own profiles. Config changes create new versions and never overwrite old ones.
+- **Implemented (Phase 4)** in `backend/src/stockscreener/scoring/` (rather than the `domain/` + `pit/` folders sketched in §5). Details and formulas: `docs/decisions/0005-scoring-phase4.md`.
 
 ### 4.7 Backtesting engine
 

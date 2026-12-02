@@ -335,6 +335,8 @@ def build_yearly(years: list[dict[str, Any]], benchmark_label: str) -> go.Figure
         barmode="group",
         height=300,
         yaxis_title="Return %",
+        # years as categories: otherwise "2021*" (a part year) isn't a number and is dropped
+        xaxis={"type": "category"},
         margin={"l": 10, "r": 10, "t": 10, "b": 10},
         legend={"orientation": "h", "y": 1.1},
     )

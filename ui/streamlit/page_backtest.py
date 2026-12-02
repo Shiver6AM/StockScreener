@@ -561,7 +561,7 @@ def _walk_forward(res: dict[str, Any], blabel: str) -> None:
             )
         st.dataframe(rows, hide_index=True, use_container_width=True)
     st.plotly_chart(build_yearly(wf["years"], blabel), use_container_width=True)
-    st.caption("* = part of a year (the test started or ended during it).")
+    st.caption("\\* = part of a year (the test started or ended during it).")
 
 
 def _attribution(res: dict[str, Any]) -> None:

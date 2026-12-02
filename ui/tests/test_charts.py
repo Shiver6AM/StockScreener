@@ -109,8 +109,13 @@ def test_backtest_charts() -> None:
     }
     fig = build_equity_curve(curve, "SPY", "CAD", log=True)
     assert len(fig.data) == 3 and fig.layout.yaxis.type == "log"
-    years = [{"year": 2024, "strategy": 5.0, "benchmark": 3.0, "partial": True}]
-    assert build_yearly(years, "SPY").data[0].x == ("2024*",)
+    years = [
+        {"year": 2024, "strategy": 5.0, "benchmark": 3.0, "partial": True},
+        {"year": 2025, "strategy": 1.0, "benchmark": 2.0, "partial": False},
+    ]
+    fig = build_yearly(years, "SPY")
+    assert fig.data[0].x == ("2024*", "2025")
+    assert fig.layout.xaxis.type == "category"  # part years ("2024*") must not be dropped
     rr = build_rating_returns(
         [
             {"rating": "Strong Buy", "avg_excess_return": 1.2, "observations": 10},

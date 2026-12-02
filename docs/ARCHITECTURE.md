@@ -56,8 +56,10 @@ All services run under **Docker Compose** on one server. The dashboard is **not 
 
 **Things to know:**
 - **ARM64:** every Docker image and Python wheel must support `linux/arm64`. PyTorch CPU, TA-Lib, TimescaleDB and pgvector all do, but check each new dependency.
-- **Idle reclamation:** Oracle may reclaim Always Free VMs that stay very idle (low CPU, network and memory) for a week. Our daily jobs help. The reliable fix is to **upgrade the account to Pay-As-You-Go**. It stays free while usage remains within Always Free limits, and isn't subject to reclamation. Set a $0–1 budget alert.
-- **Region:** choose a Canadian home region (Toronto or Montréal). It can't be changed later. A1 capacity is sometimes temporarily unavailable, so retry provisioning if that happens.
+- **Account type:** the owner has decided to **stay on the free account type** (no Pay-As-You-Go upgrade), so the system must not look idle (next point).
+- **Idle reclamation:** Oracle's documented rule treats an Always Free VM as idle when, over 7 days, 95th-percentile CPU, network use **and** (for A1 shapes) memory use are all under ~20% (verify the current wording). Daily jobs alone produce short CPU bursts, so the stack is designed to **stay above the memory threshold**: Postgres `shared_buffers`/cache sized to the VM, FinBERT and embedding models kept resident in the worker, and Redis. A `resource_monitor` job records CPU and memory use. It sends a Discord alert if the 7-day memory or CPU levels approach the idle thresholds.
+- **If an instance is stopped anyway:** nightly backups to Object Storage plus an infrastructure-as-code rebuild script (`infra/oracle/`) let the stack be restored on a new VM, or any other server, within an hour.
+- **Region:** **Toronto** (ca-toronto-1). The home region can't be changed later. Free accounts sometimes get "out of host capacity" errors when creating A1 VMs. Retry over a few days, or start with a smaller shape (e.g., 2 OCPU / 12 GB) and resize later.
 - **Local development:** the same Docker Compose stack runs on a laptop, so Oracle is only needed for always-on use.
 
 **Private access:** Tailscale on the server and on each user's devices. Tailscale's free Personal plan covers a small number of users (verify the current limit; 3 users fits me plus 2 family members). Optionally, use Tailscale Serve to give the dashboard an HTTPS URL inside the private network.
@@ -243,6 +245,6 @@ Python 3.12 · uv · FastAPI · SQLAlchemy 2 + Alembic · Pydantic v2 · Polars 
 | Thin free news history limits news backtests | Archive from day one. The UI shows data coverage. |
 | Weak free fundamentals for non-interlisted TSX companies | Coverage and confidence shown in the UI. The adapter allows a paid source later. |
 | Survivorship bias (no delisted data) | Point-in-time index membership where available. Warnings in the UI. |
-| Oracle reclaims an idle VM or runs out of A1 capacity | Upgrade to Pay-As-You-Go (stays free). Nightly backups to Object Storage. The same Compose stack can move to any other server. |
+| Oracle reclaims an idle VM or runs out of A1 capacity | Keep memory use above the idle threshold, monitor utilization with alerts, nightly backups to Object Storage, a scripted rebuild. The same Compose stack can move to any other server. |
 | Overfitting when tuning weights | Walk-forward analysis, out-of-sample splits, warnings on suspiciously good results. |
 | Data source terms of service | Official APIs first, respect rate limits, no paywall bypassing, personal use only. |

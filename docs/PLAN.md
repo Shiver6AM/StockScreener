@@ -13,8 +13,9 @@
 - [ ] FastAPI skeleton: health endpoint, login/logout, admin command to create a user
 - [ ] Streamlit skeleton: login page + empty dashboard calling the API
 - [ ] ARQ worker + cron skeleton with a heartbeat job
+- [ ] `resource_monitor` job (CPU/memory use history; warns before Oracle's idle thresholds)
 - [ ] GitHub Actions CI: lint, type-check, tests
-- [ ] `infra/oracle/README.md`: step-by-step guide for me to create the account (Canadian region, Pay-As-You-Go upgrade, budget alert), provision the A1 VM, install Docker + Tailscale, deploy, configure backups
+- [ ] `infra/oracle/README.md`: step-by-step guide for me to create the account (Toronto region, free account type), provision the A1 VM (with retry tips for capacity errors), install Docker + Tailscale, deploy, configure backups
 
 **Done when:** `docker compose up` runs locally, I can log in, CI is green, and the same stack runs on the Oracle VM over Tailscale.
 

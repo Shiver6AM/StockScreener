@@ -299,16 +299,16 @@ research aid rather than a trading signal.
 | R4 | **Signal scorecard** page (§5 step 1), with scaling comparison (step 2) | See which signals earn their place | Medium |
 | R5 | **Optimizer** (steps 3–5): weight methods, rule grid with heat-maps, trial ledger, deflated Sharpe, PBO. Writes the result as a **new model version** (never overwriting) | The systematic loop, with the guard-rails built in | Large |
 | R6 | **Holdout lock**: the app refuses to show holdout-period results until you deliberately unlock them once, and records that you did | Protects you from peeking | Small |
-| R0 | **Fixes to the shipped Backtest Lab** (§10): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
+| R0 | ✅ *Built 2026-12-02.* **Fixes to the shipped Backtest Lab** (§10): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
 | R7 | **Survivorship fix** (§4b): removed index members, delisted prices, coverage per year | Required before trusting pre-2016 years | Medium |
-| R8 | *Optional, later*: gradient-boosted model on the research dataset as a **ceiling and interaction finder**, not as the live model | Shows how much a nonlinear model could add | Medium |
+| R8 | **Machine-learning model in the research kit** (§11): gradient boosting on the research dataset, refit year by year, compared with the simple models | Shows how much a nonlinear model adds and which signal combinations matter | Medium |
 | R9 | *Optional, needs LLM opt-in*: score headlines with Claude alongside FinBERT, on forward data only, within the spend cap | Tests whether a stronger language model reads news better | Small |
 
 Every piece extends the look-ahead test suite, as for the backtester.
 
-**Suggested order:** R0 and R1 first (both small; R1 because every week of delay is lost data),
-then R2 → R4 → R3 → R7 (before relying on early years) → R5 → R6. R8 and R9 only if the
-earlier steps show there's something to find. R1 + R2 + R4 give useful answers on their own. Your manual tuning in the
+**Suggested order:** R0 (done) and R1 first (R1 because every week of delay is lost data).
+Then the **research kit** (§11: R2 + R4 + R8 together). Then R3 → R7 (before relying on early
+years) → R5 → R6. R9 only if the earlier steps show there's something to find. R1 + R2 + R4 give useful answers on their own. Your manual tuning in the
 Backtest Lab can continue meanwhile.
 
 ## 9. Who does what
@@ -318,6 +318,52 @@ Backtest Lab can continue meanwhile.
   `PRICE_HISTORY_YEARS`.
 - **Me:** build the approved pieces. Read scorecards and optimizer output with you. Propose
   the structural changes (signals to add, drop or flip) with the evidence behind each.
+
+## 11. The research kit: heavy analysis on your server, short reports for Claude
+
+*Added at the owner's request: run the analysis on the Oracle server, with no tokens or API
+spend, and bring back only a compact summary for interpretation.*
+
+**What it is:** one background job, started from a **Research** page or the command line
+(`stockscreener research run --model swing --universe sp500`). It runs on the server's 4 cores
+like a backtest, and the Claude API stays off.
+
+**What it does, in order:**
+1. **Builds the research dataset** (§4a, R2), the same causal history the backtester uses.
+2. **Signal scorecard** (§5 steps 1–2, R4): IC per signal, horizon and market, with
+   overlap-corrected t-stats, quintiles, sector-neutral IC, by year and regime, and fixed scale
+   vs rank vs sector rank vs residual.
+3. **Models, compared fairly** (§5 step 3 plus R8), each refit every year on past data only
+   (walk-forward):
+   - your current model as it is
+   - equal weights of the signals that pass
+   - IC-weighted (shrunk toward equal)
+   - ridge regression
+   - **gradient-boosted trees** (scikit-learn, which runs on ARM64; no new service)
+4. **Explains the machine-learning model:** which signals it leaned on (permutation
+   importance), which combinations mattered (e.g. "momentum only helps when quality is
+   positive"), and how much it beats the simple models out of sample. If it doesn't beat them
+   by a clear margin, the simple model wins.
+5. **Suggests a model version**: weights, flips and drops, written as a *new* version (never
+   overwriting), for you to backtest in the Lab.
+
+**What comes back to you (and to me):**
+- **`report.md`**: 2–4 pages in plain language, with the headline findings first.
+- **`summary.json`**: every number in the report, compact (aimed at under ~30 KB) and
+  structured so I can read it in one go.
+- Both download from the Research page. Upload them in a chat and I interpret them. The
+  multi-hundred-MB dataset stays on the server.
+
+**Guard-rails built in:** holdout years are excluded unless unlocked (R6). Every run goes in
+the trial ledger and its count appears in the report. Survivorship coverage per year is
+printed at the top. The look-ahead test suite is extended to the new code.
+
+**Cost to you:** server time (minutes to an hour per run on 10 years of the S&P 500) and no
+API spend. Reading a 30 KB summary costs far fewer tokens than a session doing the analysis.
+
+**Later, only if it earns it:** if the machine-learning model clearly passes the §6
+acceptance criteria, it could become an optional "ML score" category in the live model. That
+would be its own approval.
 
 ## 10. Second pass: gaps found and how the plan changed
 

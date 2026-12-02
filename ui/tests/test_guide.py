@@ -24,7 +24,8 @@ def test_content_parses_with_required_sections() -> None:
         "earnings",
     ):
         entry = e[f"section:{key}"]
-        assert entry.title and "### What it shows" in entry.body
+        assert entry.title and "### What you're looking at" in entry.body
+        assert "### Watch out for" in entry.body or key == "signals.events"
     assert len(guide.terms()) >= 30
     assert all(t.covers for t in guide.terms())
 
@@ -60,3 +61,27 @@ def test_insights_use_current_values() -> None:
     assert "spike" in guide.chart_insights("chart.volume", chart)[0]
     assert "growing" in " ".join(guide.chart_insights("chart.macd", chart))
     assert guide.chart_insights("chart.rsi", {"dates": []}) == []
+
+
+def test_every_visual_reference_exists_and_sections_are_illustrated() -> None:
+    import guide_visuals
+
+    used: set[str] = set()
+    for e in guide.entries().values():
+        used |= set(guide.visual_keys(e.body))
+    missing = used - set(guide_visuals.VISUALS)
+    assert not missing, f"unknown visuals: {missing}"
+    for key in (
+        "chart.price",
+        "chart.volume",
+        "chart.rsi",
+        "chart.macd",
+        "fundamentals",
+        "insiders",
+        "earnings",
+        "news",
+    ):
+        assert guide.visual_keys(guide.section(key).body), f"{key} has no example chart"
+    for k in guide_visuals.VISUALS:
+        fig = guide_visuals.visual(k)
+        assert fig is not None and (fig.data or fig.layout.shapes)

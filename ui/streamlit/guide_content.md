@@ -3,418 +3,538 @@
 This file feeds the "How to read this" pop-ups and the Glossary page. Edit freely: each block
 starts with an HTML comment header and runs until the next header.
 
+Writing style: plain words first, then the proper term in context ("…this is called
+*overbought*"), so readers can both understand the idea and recognise the term elsewhere.
+
 - `section` blocks power the ⓘ pop-ups on the stock page (keys are used in the code).
 - `term` blocks are glossary entries. `covers` lists the app's internal names each entry
   explains (indicators `ind:`, events `event:`, candlesticks `candle:`, signals `signal:`,
   metrics `metric:`). A test fails if anything shown in the app isn't covered.
+- A line containing only `[[visual:name]]` inserts an example chart (see `guide_visuals.py`).
+  Example charts use made-up data to show a pattern clearly.
 
 <!-- section: chart.price | title: Price chart -->
-### What it shows
-Each **candle** is one trading day. The body runs from the open to the close: **green** if the
-stock closed higher than it opened, **red** if lower. The thin wicks show the day's high and low.
+### What you're looking at
+Each little bar is one trading day. Its thick part shows where the price **started and ended**
+the day; the thin lines above and below show the **highest and lowest** price it reached. Green
+means the stock ended the day higher than it started, red means lower. These bars are called
+*candles* (or *candlesticks*).
 
-Optional overlays:
-- **Moving averages (SMA 20/50/200)**: the average close over the last 20, 50 or 200 days.
-  They smooth out noise and show the trend.
-- **Bollinger bands**: a channel two standard deviations around the 20-day average. About 95% of
-  closes fall inside it.
+[[visual:candle_anatomy]]
 
-**Markers**: solid triangles are chart events (crosses, breakouts, gaps…); hollow triangles are
-candlestick patterns. Pointing **up** (below the candle) = bullish; pointing **down** (above) =
-bearish. Hover a marker for its name.
+The smooth lines you can switch on are **averages of the last 20, 50 or 200 days' closing
+prices**. They iron out day-to-day noise so you can see the direction of travel. They're called
+*moving averages* (SMA 20/50/200). The 200-day line shows the long-term direction, the 50-day the
+medium-term one.
+
+[[visual:trend_averages]]
+
+The little triangles mark moments worth noticing. **Solid** triangles are price events (for
+example the stock breaking out of its recent range); **hollow** ones are candle shapes that
+traders read as hints. Pointing **up** = a hopeful sign, pointing **down** = a warning sign.
+Hover over one to see what it is.
 
 ### How to read it
-- **Trend:** price above a rising 200-day average is generally considered a long-term uptrend;
-  below a falling one, a downtrend. The 50-day does the same for the medium term.
-- **50 vs 200:** when the 50-day is above the 200-day the medium-term trend is stronger than the
-  long-term one (and vice versa).
-- **Bollinger bands:** touching the upper band means price is high relative to its recent range,
-  not automatically "too high". Narrowing bands (a "squeeze") often come before a big move, in
-  either direction.
+- **Is the stock generally going up or down?** If the price stays above a 200-day line that is
+  itself rising, the stock is in a long-term *uptrend*. Below a falling 200-day line, a
+  *downtrend*.
+- **Is the recent direction stronger or weaker than the long-term one?** When the 50-day line is
+  above the 200-day line, the last few months have been stronger than the last year.
 
-### Signals to watch for
-- **Golden cross** (50-day crosses above 200-day) and **death cross** (below): slow, widely
-  watched trend-change signals.
-- **Breakouts** above a recent high on **above-average volume** are more convincing than those on
-  light volume.
-- **Pullbacks to the 50-day or 200-day** in an uptrend: traders often watch whether those
-  averages act as support.
-- **New 52-week highs**: strength tends to persist in the short term (momentum), even though it
-  feels "expensive".
+### What to look for
+- **The 50-day line crossing the 200-day line.** Crossing above is a slow but widely watched sign
+  that the trend is turning up (a *golden cross*); crossing below is the opposite (a *death
+  cross*).
 
-### Pitfalls
-- Moving averages **lag**: crosses confirm a move that has already happened.
-- In sideways markets, prices criss-cross the averages and produce many false signals.
-- No chart pattern predicts the future reliably on its own. Combine with volume, trend and
-  fundamentals.
+[[visual:golden_cross]]
+
+- **The price escaping its recent range.** Closing above the highest point of the last few weeks
+  is a *breakout*; it's more believable when lots of shares change hands that day (see Volume).
+- **Quiet periods.** With Bollinger bands switched on (an envelope around the price), bands that
+  pinch together mean the stock has gone unusually calm, which often comes before a big move,
+  up or down. This is called a *squeeze*.
+
+[[visual:bollinger_squeeze]]
+
+- **New 52-week highs.** Counter-intuitively, stocks hitting new highs often keep going for a
+  while (this tendency is called *momentum*).
+
+### Watch out for
+- Averages describe the past, so their crosses always come **after** the move has started.
+- When a stock is going sideways, the price keeps crossing its averages and produces lots of
+  false signals.
+- No single shape or line predicts the future on its own. Look for several signs agreeing, and
+  check the business itself (Fundamentals tab).
 
 <!-- section: chart.volume | title: Volume -->
-### What it shows
-The number of shares traded each day. Green bars are days the stock closed above its open, red
-bars below.
+### What you're looking at
+How many shares changed hands each day (*volume*). Green bars are days the stock ended higher than
+it started, red bars lower.
 
 ### How to read it
-Volume shows **conviction**. A price move on heavy volume means many participants agreed; a move
-on light volume is easier to reverse.
+Volume tells you **how many people cared**. A big price move on heavy trading means lots of
+buyers (or sellers) agreed; the same move on light trading is easier to reverse.
 
-### Signals to watch for
-- **Volume spikes** (2.5× the 20-day average or more) often mark news, earnings or the start or
-  end of a move.
-- **Breakouts with rising volume** are more trustworthy than breakouts on fading volume.
-- **Rising price with falling volume** can mean the trend is losing participation.
+[[visual:breakout_volume]]
 
-### Pitfalls
-- Volume is naturally higher around earnings, index rebalancing days and option expiries; a spike
-  isn't always meaningful.
-- Volumes aren't comparable between stocks; compare a stock with its own average.
+### What to look for
+- **Sudden bursts of trading**, 2.5 times normal or more (marked as a *volume spike*). They often
+  come with news or earnings, or at the start or end of a move.
+- **A breakout with a surge in trading** is more convincing than one on quiet trading.
+- **Price rising while trading dries up** can mean fewer people are buying into the rise.
+
+### Watch out for
+- Trading is naturally heavier around earnings and certain calendar days, so not every burst
+  means something.
+- Compare a stock's volume with **its own** usual level, never with another stock's.
 
 <!-- section: chart.rsi | title: RSI (Relative Strength Index) -->
-### What it shows
-A momentum gauge from 0 to 100 based on the size of recent up days versus down days (14 days).
+### What you're looking at
+A gauge from 0 to 100 showing **how strongly the stock has been bought or sold over about the
+last three weeks**. It's called the *RSI* (Relative Strength Index).
+
+[[visual:rsi_zones]]
 
 ### How to read it
-- **Above 70:** "overbought", meaning strong recent buying.
-- **Below 30:** "oversold", meaning strong recent selling.
-- Around **50** is neutral; staying above 50 is typical of uptrends, below 50 of downtrends.
+- **Above 70:** buyers have been in strong control lately. Traders call this *overbought*:
+  the stock may be due for a breather.
+- **Below 30:** sellers have been in strong control. This is called *oversold*: the selling may
+  be overdone.
+- **Around 50:** balanced. Stocks in a healthy uptrend tend to stay above 50; in a downtrend,
+  below.
 
-### Signals to watch for
-- **Leaving oversold** (crossing back above 30) and **leaving overbought** (crossing back below
-  70): shown as events on the chart. These are *mean-reversion* ideas.
-- **Divergence:** price makes a new high but RSI makes a lower high (or the reverse at lows). It
-  suggests momentum is fading.
+### What to look for
+- **Climbing back above 30** (or falling back below 70). It suggests the heavy selling (or
+  buying) is easing. The chart marks these as events.
+- **Price and RSI disagreeing.** If the price makes a new high but RSI makes a lower high, the
+  push behind the rise is fading. This is called *divergence*.
 
-### Pitfalls
-- In strong trends RSI can stay above 70 (or below 30) for weeks. "Overbought" is not a sell
-  signal by itself.
-- The app's RSI *score* treats high RSI as positive momentum; the "leaving oversold/overbought"
-  *events* represent the opposite, mean-reversion view. Phase 4 lets you weight the two styles.
+[[visual:rsi_divergence]]
+
+### Watch out for
+- In a strong rally RSI can stay above 70 for weeks. "Overbought" doesn't mean "sell now".
+- The app's RSI **score** treats a high RSI as good (strength), while the "climbing back above
+  30" **event** looks for bounces after a fall. They're two different styles; in Phase 4 you'll
+  choose how much each counts.
 
 <!-- section: chart.macd | title: MACD -->
-### What it shows
-- **MACD line (blue):** the 12-day minus the 26-day exponential moving average, a measure of
-  short-term trend strength.
-- **Signal line (orange):** a 9-day average of the MACD line.
-- **Histogram (bars):** MACD minus signal. Green above zero, red below.
+### What you're looking at
+Two lines that track **whether the stock's recent movement is speeding up or slowing down**:
+- the blue line reacts quickly to recent prices (the *MACD line*),
+- the orange line is a slower, smoothed copy of it (the *signal line*),
+- the bars show **the gap between them** (the *histogram*): green when the fast line is above,
+  red when below.
+
+[[visual:macd_cross]]
 
 ### How to read it
-- MACD **above zero** means the short-term average is above the longer one (upward momentum).
-- **Growing bars** mean momentum is strengthening; **shrinking bars** mean it's fading.
+- **Fast line above zero:** prices have been rising faster lately than over the past month or so.
+- **Bars getting taller:** the move is gaining strength. **Bars shrinking:** it's losing steam.
 
-### Signals to watch for
-- **Bullish cross:** MACD crosses above its signal line. **Bearish cross:** below. Both appear as
-  chart events.
-- Crosses that happen **far from zero** (very stretched) are more prone to reverse.
+### What to look for
+- **The fast line crossing above the slow line:** momentum turning up (a *bullish crossover*).
+  Crossing below is the opposite (*bearish crossover*). The chart marks both.
+- Crosses work best in the direction of the bigger trend, for example an upward cross while the
+  price is above its 200-day average.
 
-### Pitfalls
-- MACD lags price, and gives many whipsaw crosses in sideways markets.
-- Works best together with the trend (e.g. bullish crosses while above the 200-day).
+### Watch out for
+- MACD reacts after prices move, and in sideways markets it crosses back and forth a lot.
 
 <!-- section: signals.readings | title: Signal readings -->
-### What it shows
-Each row is one technical reading for the latest day, translated into a **score from −1
-(bearish) to +1 (bullish)**. 🟢 ≥ +0.33, 🔴 ≤ −0.33, ⚪ in between.
+### What you're looking at
+Each row takes one of the chart measures and turns it into a simple score from **−1 (bad sign)
+to +1 (good sign)**: 🟢 good, ⚪ neutral, 🔴 bad.
+
+[[visual:score_scale]]
 
 ### How to read it
-- Scores are **trend/momentum** oriented: strength scores positive, weakness negative.
-- Groups: **Trend** (moving averages, MACD, ADX), **Momentum** (RSI, stochastic, rate of change),
-  **Volatility** (Bollinger position), **Volume** (money flow, on-balance volume),
-  **Relative strength** (versus SPY or XIU), **52-week range**.
-- Agreement across groups is more meaningful than any single reading.
+- Rows are grouped by what they measure: **Trend** (which way the stock is heading), **Momentum**
+  (how fast), **Volatility** (where the price sits within its normal swings), **Volume** (whether
+  buying or selling dominates), **Relative strength** (how it's doing compared with the whole
+  market) and the **52-week range** (how close it is to its yearly high or low).
+- These scores reward **strength**: a stock that is rising scores well.
+- **Many rows agreeing** matters more than any single row.
 
-### Signals to watch for
-- Most groups green with **volume** confirming: a broad-based uptrend.
-- **Relative strength** turning positive: the stock is starting to beat the market.
+### What to look for
+- Most rows green, including Volume: a broad, well-supported rise.
+- Relative strength turning green: the stock has started beating the market.
 
-### Pitfalls
-- These are descriptive readings, not a recommendation. The weighted composite rating arrives in
-  Phase 4, where you'll be able to change how much each reading counts.
+### Watch out for
+- These are readings, not a recommendation. The overall rating, with your own weights for each
+  reading, comes in Phase 4.
 
 <!-- section: signals.events | title: Recent events -->
-### What it shows
-Chart events and candlestick patterns detected in the last 90 days, newest first, plus earnings
-surprises and insider cluster buys. 🟢 bullish, 🔴 bearish.
+### What you're looking at
+Notable moments in the last 90 days, newest first: chart events (like breakouts or crosses),
+candle shapes, earnings surprises, insider buying and news events. 🟢 hopeful sign, 🔴 warning
+sign.
 
 ### How to read it
-Events are moments when a known pattern occurred. Several bullish events close together (e.g. a
-breakout, a volume spike and a MACD cross) carry more weight than one in isolation.
+One event on its own is weak evidence. **Several hopeful events close together** (say a breakout,
+a surge in trading and a momentum cross in the same week) carry more weight.
 
-### Pitfalls
-Repetitive events (breakouts, 52-week highs) are only counted once per 10 trading days, so a
-long rally shows the first one, not every day.
+### Watch out for
+Events that tend to repeat day after day during a rally (breakouts, new highs) are only counted
+once per 10 trading days, so a long rally shows the first one, not every day.
 
 <!-- section: signals.hit_rates | title: How these events played out -->
-### What it shows
-For each event type, how often in **this stock's own history** the price moved in the event's
-direction over the following **10 trading days**, and the average move.
+### What you're looking at
+For each type of event, **how often the price moved the way the event suggested over the next 10
+trading days**, looking back over this stock's own history, and how big the move was on average.
+
+[[visual:hit_rate]]
 
 ### How to read it
-- **Hit rate** above 50% means the event "worked" more often than not for this stock.
-- **Times** is the sample size. Fewer than ~10 occurrences is too few to trust.
-- **Avg move** shows how big the typical follow-through was (in the event's direction).
+- **Hit rate above 50%** means that event pointed the right way more often than not for this
+  stock.
+- **Times** is how often it happened. Under about 10 times is too few to trust.
 
-### Pitfalls
-- This looks backward and uses later prices on purpose. It's a description of the past, **not a
-  prediction**, and it's never used inside the model's signals.
-- Results in one stock and period may not repeat.
+### Watch out for
+- This looks backwards on purpose (it uses later prices), so it only describes the past. It's
+  **not** a prediction, and the app never uses it inside its signals.
 
 <!-- section: fundamentals | title: Fundamentals -->
-### What it shows
-The company's business results and valuation, from SEC filings (with exact publication times)
-or, for Canadian companies that don't file with the SEC, from Yahoo.
+### What you're looking at
+How the **business** is doing, and how expensive the stock is compared with that. The figures come
+from official SEC filings (with the exact time they were published) or, for Canadian companies
+that don't file with the SEC, from Yahoo.
 
-- **TTM** = trailing twelve months: the last four quarters added up.
-- **Growth** compares TTM with the year before (or the latest quarter with the same quarter last
-  year when history is short).
-- **Valuation** uses today's price.
+- Most figures cover the **last four quarters added together**, called *trailing twelve months*
+  or *TTM*. That smooths out seasonal ups and downs.
+- **Growth** compares the last twelve months with the twelve months before.
+- **Valuation** (how much you pay for the business) uses today's share price.
 
 ### How to read it
-- **vs own 5-yr history** (percentile): 20th means the value is higher than only 20% of the past
-  five years. For **P/E and P/S**, a low percentile means **cheaper than usual**.
-- **vs sector peers**: where the stock ranks among tracked stocks in the same sector.
-- Good quality usually shows as **steady growth, healthy margins, solid ROE and manageable debt**.
+- **"vs own 5-yr history"** shows how today's number compares with the company's own last five
+  years. For example "20th" means it's higher than only 20% of those days. For **P/E and P/S**
+  (price compared with profits or sales) a **low** number means the stock is **cheaper than
+  usual**.
 
-### Signals to watch for
-- Growth **accelerating** quarter after quarter.
-- A good business trading at a **low percentile of its own valuation history**.
-- **Free cash flow** consistently positive and growing.
+[[visual:valuation_history]]
 
-### Pitfalls
-- Cheap can be cheap for a reason (shrinking business, one-off profits).
-- Banks and insurers: free cash flow, debt/equity and EV/EBITDA are hidden because their cash flows
-  and borrowings (deposits, loans) make these ratios misleading.
-- Different sectors have very different "normal" valuations, which is why history and sector
-  comparisons are shown.
+- **"vs sector peers"** compares it with similar companies we track.
+- A healthy business usually shows **steady growth, good profit margins, a solid return on
+  shareholders' money and debt it can handle**.
+
+### What to look for
+- Growth **speeding up** quarter after quarter.
+- A good business whose share price is **cheap compared with its own history**.
+- **Free cash flow** (cash left after running and investing in the business) that is positive and
+  growing.
+
+### Watch out for
+- Cheap can be cheap for a reason: shrinking sales, or one-off profits.
+- For banks and insurers some ratios (free cash flow, debt/equity, EV/EBITDA) are hidden, because
+  deposits and loans make them misleading.
+- "Normal" valuations differ a lot between industries, which is why the comparisons matter more
+  than the raw numbers.
 
 <!-- section: insiders | title: Insider trades -->
-### What it shows
-Purchases and sales by a company's executives, directors and large shareholders, reported to the
-SEC on Form 4 within two business days.
+### What you're looking at
+Purchases and sales of the company's shares by its own **executives, directors and big
+shareholders** (*insiders*). They must report them to the SEC within two business days, on a
+form called *Form 4*.
 
 ### How to read it
-- **Open-market buys** are the meaningful signal: insiders spending their own money.
-- **Sales** are much more common and usually routine (diversifying, paying taxes, buying a house).
-  **Planned (10b5-1)** sales were scheduled months in advance and say little.
-- **Awards, option exercises and tax withholding** are compensation mechanics, not opinions.
+- **Buying shares on the open market with their own money** is the meaningful part: they expect
+  the price to rise.
+- **Selling** is far more common and usually ordinary (paying taxes, buying a house, spreading out
+  their savings). Sales marked **planned** were scheduled months in advance under an official
+  *10b5-1 plan*, so they say little.
+- Rows like awards, option exercises and tax withholding are just pay mechanics, not opinions.
 
-### Signals to watch for
-- **Cluster buys:** several insiders buying within about a month (shown as an event).
-- **Large buys by the CEO or CFO** relative to their existing holdings.
-- Heavy **unplanned** selling by several senior insiders.
+### What to look for
+- **Several insiders buying around the same time** (called a *cluster buy*; the app marks it as an
+  event).
 
-### Pitfalls
-- Only available for companies that file with the SEC; Canadian insider filings (SEDI) aren't
+[[visual:insider_cluster]]
+
+- **Large purchases by the CEO or CFO** compared with what they already own.
+- Heavy **unplanned** selling by several senior people.
+
+### Watch out for
+- Only available for companies that report to the SEC. Canadian insider filings (on *SEDI*) aren't
   freely available.
 - Insiders can be early by months.
 
 <!-- section: earnings | title: Earnings -->
-### What it shows
-The next expected earnings date and analyst estimates, and past results versus estimates.
+### What you're looking at
+When the company next reports its results, what analysts expect, and how past results compared
+with expectations.
 
 ### How to read it
-- **Surprise %** = how far reported EPS beat (+) or missed (−) the average analyst estimate.
-- Dates marked **~** are estimated (no SEC timestamp, e.g. Canadian-only companies).
+- Companies report their profit per share (*earnings per share*, or *EPS*) every quarter.
+  Analysts publish estimates beforehand.
+- **Surprise %** is how far the actual result landed above (a *beat*) or below (a *miss*) the
+  average estimate.
 
-### Signals to watch for
-- A pattern of **consistent beats**, and especially beats followed by raised guidance.
-- **Post-earnings drift:** stocks with big surprises often keep drifting in the surprise's
-  direction for weeks.
+[[visual:earnings_surprise]]
 
-### Pitfalls
-- Prices often move sharply around earnings, in either direction, even on a beat. Many traders
-  avoid opening new short-term positions just before an announcement.
-- Estimates can be "managed" lower so companies beat them; the size and trend of surprises
-  matter more than a single beat.
+- Dates marked **~** are estimates (no official timestamp was available).
+
+### What to look for
+- A habit of **beating** estimates, especially when the company also raises its forecasts.
+- After a big surprise, prices often **keep drifting the same way for weeks** (called
+  *post-earnings drift*).
+
+### Watch out for
+- Prices can jump or drop sharply on results day, even on a beat. Many traders avoid opening new
+  short-term positions right before results.
+- Companies sometimes steer estimates low so they can beat them; the size and trend of surprises
+  matter more than any single beat.
 
 <!-- section: news | title: News -->
-### What it shows
-Headlines about this stock from financial news feeds and Yahoo Finance, newest first, each with
-a **sentiment** score from −1 (negative) to +1 (positive). The bar chart shows the average
-sentiment of the previous 3 days, day by day.
+### What you're looking at
+Recent headlines about this stock from financial news sites and Yahoo Finance. Each gets a **mood
+score from −1 (negative) to +1 (positive)** (its *sentiment*). The bar chart shows the average
+mood of the previous three days, day by day.
+
+[[visual:news_sentiment]]
 
 ### How to read it
-- Sentiment is scored automatically from the headline and summary by a finance-trained language
-  model (FinBERT). It reads tone, not facts, and can misread sarcasm or complex stories.
-- Tags such as `Earnings beat` or `Analyst downgrade` are detected from the headline wording.
-- **Duplicates** (the same story syndicated across sites) are hidden and counted once.
-- Stories mentioning many companies (market wraps) count less for each of them.
+- The mood score is worked out automatically by a finance-trained language model (*FinBERT*). It
+  reads the tone of the wording, not the facts, so it can misjudge sarcasm or complicated stories.
+- Labels like `Earnings beat` or `Analyst downgrade` are spotted from the headline's wording.
+- When many sites carry the same story, it's shown and counted **once**.
+- Round-up stories that mention many companies count less for each of them.
 
-### Signals to watch for
-- A **shift in tone**: sentiment turning from negative to positive (or the reverse) over days.
-- **Unusual attention** (much more news than normal) together with clear sentiment.
-- Concrete events: guidance changes, upgrades/downgrades, regulatory decisions.
+### What to look for
+- **A change in mood** over several days, from negative to positive or the reverse.
+- **Much more news than usual** together with a clear mood.
+- Concrete events: forecasts raised or cut, analyst upgrades or downgrades, regulators' decisions.
 
-### Pitfalls
-- News often follows the price move rather than leading it.
-- Headlines can be sensational; one story is weak evidence on its own.
-- Coverage depends on the configured sources (see **News sources**); smaller Canadian companies
-  get less coverage.
+### Watch out for
+- News often follows the price move instead of leading it.
+- Headlines can be sensational; one story is weak evidence.
+- Smaller (especially Canadian) companies get less coverage. You can add sources on the **News
+  sources** page.
 
 <!-- term: moving_averages | title: Moving averages (SMA, EMA) | group: Trend | covers: ind:sma_20, ind:sma_50, ind:sma_200, ind:ema_12, ind:ema_26, signal:trend.price_vs_sma200, signal:trend.sma50_vs_sma200 -->
-The average closing price over a number of days. Simple averages (SMA) weigh each day equally;
-exponential averages (EMA) weigh recent days more. Price above a rising 200-day SMA is the
-classic definition of a long-term uptrend. The app scores **price vs the 200-day** and **the
-50-day vs the 200-day**.
+The average closing price over the last 20, 50 or 200 trading days, redrawn every day so it
+"moves" with the price. It smooths out daily noise to show the direction. A *simple* average
+(SMA) treats each day equally; an *exponential* one (EMA) gives recent days more say. Price above
+a rising 200-day average is the classic sign of a long-term uptrend. The app scores how far the
+price is above or below its 200-day average, and the 50-day versus the 200-day.
+
+[[visual:trend_averages]]
 
 <!-- term: golden_cross | title: Golden cross / death cross | group: Events | covers: event:golden_cross, event:death_cross -->
-The 50-day average crossing above (golden) or below (death) the 200-day average. A slow,
-widely followed signal of a medium-term trend change.
+When the 50-day average climbs above the 200-day average (*golden cross*), the medium-term trend
+has turned stronger than the long-term one, a slow but widely watched bullish sign. Dropping below
+is a *death cross*, the bearish version.
+
+[[visual:golden_cross]]
 
 <!-- term: macd | title: MACD | group: Trend | covers: ind:macd, ind:macd_signal, ind:macd_hist, signal:trend.macd_hist, event:macd_bull_cross, event:macd_bear_cross -->
-Moving Average Convergence Divergence: the 12-day EMA minus the 26-day EMA, with a 9-day
-signal line. Crosses of the two lines are events; the histogram (difference) is scored in units
-of ATR so stocks of any price compare fairly.
+Short for *Moving Average Convergence Divergence*: a fast line and a slow line that show whether
+the stock's recent movement is speeding up or slowing down, plus bars for the gap between them.
+The fast line crossing above the slow one is a *bullish crossover*; below, a *bearish crossover*.
+
+[[visual:macd_cross]]
 
 <!-- term: adx | title: ADX and directional indicators (+DI, −DI) | group: Trend | covers: ind:adx_14, ind:plus_di_14, ind:minus_di_14, signal:trend.adx -->
-ADX measures trend **strength** (not direction) on a 0–100 scale; above ~25 is a strong trend.
-+DI and −DI show whether up or down moves dominate. The app's score combines them: strong trend
-with +DI on top scores positive.
+*ADX* measures **how strong** a trend is (0–100; above about 25 is a strong trend), but not its
+direction. Two companion lines, *+DI* and *−DI*, show whether up days or down days dominate. The
+app's score is positive for a strong trend with up days dominating, negative for a strong
+downtrend.
 
 <!-- term: rsi | title: RSI (Relative Strength Index) | group: Momentum | covers: ind:rsi_14, signal:momentum.rsi14, event:rsi_oversold_exit, event:rsi_overbought_exit -->
-Momentum from 0 to 100 over 14 days. Above 70 = overbought, below 30 = oversold. Crossing back
-out of those zones is shown as an event (a mean-reversion idea); the RSI score itself treats
-strength as positive.
+A 0–100 gauge of how strongly a stock has been bought or sold over about three weeks. Above 70
+(*overbought*) means heavy recent buying; below 30 (*oversold*) heavy selling. Climbing back above
+30, or falling back below 70, is marked as an event.
+
+[[visual:rsi_zones]]
 
 <!-- term: stochastic | title: Stochastic oscillator and Williams %R | group: Momentum | covers: ind:stoch_k, ind:stoch_d, ind:willr_14, signal:momentum.stoch -->
-Where today's close sits within the high–low range of the last 14 days (0–100). Above 80 is near
-the top of the range, below 20 near the bottom. Williams %R is the same idea on a −100 to 0 scale.
+Where today's price sits between the highest and lowest prices of the last 14 days. Near the top
+(above 80) means it closed near its recent high; near the bottom (below 20), near its recent low.
+*Williams %R* is the same idea on a −100 to 0 scale.
 
 <!-- term: roc | title: Rate of change (ROC) | group: Momentum | covers: ind:roc_20, signal:momentum.roc20 -->
-The percentage change in price over the last 20 trading days. +20% or more scores +1.
+How much the price has changed over the last 20 trading days, in percent. A 20% rise or more
+scores +1.
 
 <!-- term: cci | title: Commodity Channel Index (CCI) | group: Momentum | covers: ind:cci_20 -->
-How far the typical price is from its 20-day average, in units of average deviation. Readings
-beyond ±100 indicate unusually strong moves.
+How unusually far the price is from its 20-day average. Readings beyond +100 or −100 mean an
+unusually strong move up or down.
 
 <!-- term: atr | title: Average True Range (ATR) | group: Volatility | covers: ind:atr_14 -->
-The average daily trading range (including gaps) over 14 days, in price units. Used to size
-stops and to compare moves across stocks: a 2-ATR move is large for any stock.
+How much the price typically moves in a day (over the last 14 days), in dollars. Useful for
+judging whether a move is big for *this* stock, and for setting stop-loss distances.
 
 <!-- term: bollinger | title: Bollinger bands, %B and bandwidth | group: Volatility | covers: ind:bb_upper, ind:bb_middle, ind:bb_lower, ind:bb_pctb, ind:bb_width, signal:volatility.bb_pctb -->
-Bands two standard deviations above and below the 20-day average. **%B** says where the close is
-within them (0 = lower band, 1 = upper band); **bandwidth** measures how wide they are. Narrow
-bands ("squeeze") often precede big moves.
+An envelope drawn around the 20-day average that widens when prices swing a lot and narrows when
+they're calm. Most closes stay inside it. *%B* says where the price sits in the envelope (0 =
+bottom edge, 1 = top edge); *bandwidth* says how wide it is. A very narrow envelope (*squeeze*)
+often comes before a big move.
+
+[[visual:bollinger_squeeze]]
 
 <!-- term: keltner | title: Keltner channels | group: Volatility | covers: ind:keltner_upper, ind:keltner_lower -->
-A channel two ATRs around the 20-day EMA. Similar to Bollinger bands but based on average range
-rather than standard deviation.
+Another envelope around the price, based on its typical daily range rather than its swings.
+Similar use to Bollinger bands.
 
 <!-- term: obv | title: On-balance volume (OBV) | group: Volume | covers: ind:obv, signal:volume.obv_trend -->
-A running total that adds a day's volume when the stock closes up and subtracts it when it closes
-down. A rising OBV suggests buying pressure. The app scores the 20-day change in OBV relative to
-volume traded.
+A running total that adds each day's trading volume when the stock closes up and subtracts it when
+it closes down. If it rises, more shares are trading on up days than on down days, a sign of
+buying pressure. The app scores its change over the last 20 days.
 
 <!-- term: money_flow | title: Accumulation/distribution and Chaikin Money Flow | group: Volume | covers: ind:ad_line, ind:cmf_20, signal:volume.cmf20 -->
-Both weigh volume by where the close falls within the day's range: closes near the high count as
-buying ("accumulation"), near the low as selling. CMF averages this over 20 days (−1 to +1).
+Both look at **where the price closes within each day's range**, weighted by volume. Closing near
+the day's high on heavy trading suggests buyers are building positions (*accumulation*); near the
+low suggests selling (*distribution*). *Chaikin Money Flow* (CMF) averages this over 20 days, from
+−1 to +1.
 
 <!-- term: rel_volume | title: Relative volume and volume spikes | group: Volume | covers: ind:rel_volume_20, event:volume_spike -->
-Today's volume divided by the average of the previous 20 days. 1.0 is normal; 2.5 or more is
-flagged as a **volume spike** (bullish if the stock closed up that day, bearish if down).
+Today's trading volume compared with the previous 20 days' average (1.0 = normal). 2.5 or more is
+marked as a *volume spike*: hopeful if the stock closed up that day, a warning if it closed down.
+
+[[visual:breakout_volume]]
 
 <!-- term: range_52w | title: 52-week high/low and range position | group: Range | covers: ind:high_52w, ind:low_52w, ind:range_pos_52w, signal:range.pos52w, event:new_52w_high, event:new_52w_low -->
-The highest and lowest closes of the last 252 trading days, and where today's close sits between
-them (0 = at the low, 1 = at the high). New highs and lows are events, counted once per 10 days.
+The highest and lowest closing prices of the past year, and where today's price sits between them
+(0 = at the yearly low, 1 = at the yearly high). New highs and lows are marked as events, at most
+once every 10 trading days.
 
 <!-- term: breakout | title: Breakout / breakdown | group: Events | covers: event:breakout_20d, event:breakdown_20d -->
-A close above the highest high (breakout) or below the lowest low (breakdown) of the previous 20
-trading days: price leaving its recent range. More convincing on heavy volume. Counted once per
-10 days.
+The price closing above the highest point of the last 20 trading days (*breakout*) or below the
+lowest point (*breakdown*): leaving its recent range. More believable on heavy trading.
+
+[[visual:breakout_volume]]
 
 <!-- term: gaps | title: Gap up / gap down | group: Events | covers: event:gap_up, event:gap_down -->
-The stock opens at least 2% above the previous day's high (gap up) or below its low (gap down),
-usually after news or earnings. Gaps on heavy volume often mark a lasting change in sentiment.
+The stock opening at least 2% above yesterday's highest price (*gap up*) or below its lowest
+(*gap down*), leaving an empty space on the chart. Usually caused by news or results overnight.
+
+[[visual:gap_up]]
 
 <!-- term: relative_strength | title: Relative strength vs benchmark | group: Relative strength | covers: ind:rs_63, signal:relative.rs63 -->
-The stock's return over 63 trading days (about 3 months) minus the return of its market benchmark
-(SPY for US stocks, XIU for Canadian), in percentage points. Positive = beating the market.
+How the stock did over the last three months compared with the whole market (the S&P 500 for US
+stocks, the TSX 60 for Canadian ones), in percentage points. Positive means it beat the market.
 
 <!-- term: candle_engulfing | title: Engulfing | group: Candlesticks | covers: candle:engulfing -->
-A candle whose body completely covers the previous day's body in the opposite direction. Bullish
-after a decline, bearish after a rise.
+A day whose body completely covers the previous day's body, in the opposite colour. After a fall,
+a big green day swallowing a red one hints that buyers are taking over (*bullish engulfing*); the
+reverse after a rise is *bearish engulfing*.
+
+[[visual:candle_engulfing]]
 
 <!-- term: candle_hammer | title: Hammer and hanging man | group: Candlesticks | covers: candle:hammer, candle:hanging_man -->
-A small body with a long lower wick: sellers pushed price down but buyers pulled it back. A
-**hammer** after a decline is bullish; the same shape after a rise (**hanging man**) is bearish.
+A small body with a long lower tail: sellers pushed the price well down during the day, but
+buyers pushed it back up. After a fall it's a hopeful sign (*hammer*); the same shape after a rise
+is a warning (*hanging man*).
+
+[[visual:candle_hammer]]
 
 <!-- term: candle_shooting | title: Inverted hammer and shooting star | group: Candlesticks | covers: candle:inverted_hammer, candle:shooting_star -->
-A small body with a long upper wick. After a decline (**inverted hammer**) it can hint at a
-bottom; after a rise (**shooting star**) it's bearish: buyers failed to hold the highs.
+A small body with a long upper tail: buyers pushed the price up but couldn't hold it. After a rise
+it's a warning (*shooting star*); after a fall it can hint at a bottom (*inverted hammer*).
+
+[[visual:candle_shooting_star]]
 
 <!-- term: candle_stars | title: Morning star and evening star | group: Candlesticks | covers: candle:morning_star, candle:evening_star -->
-Three-candle reversal patterns: a big candle, a small indecisive one, then a big candle the other
-way. **Morning star** (bullish) after a decline; **evening star** (bearish) after a rise.
+A three-day turnaround: a big move, a small indecisive day, then a big move the other way. After a
+fall it's hopeful (*morning star*); after a rise, a warning (*evening star*).
+
+[[visual:candle_morning_star]]
 
 <!-- term: candle_harami | title: Harami | group: Candlesticks | covers: candle:harami -->
-A small candle contained within the previous day's large body. Signals hesitation; a possible
-reversal that needs confirmation.
+A small day that fits inside the previous day's big body: the strong move has paused. A possible
+turnaround that needs confirming over the next days.
+
+[[visual:candle_harami]]
 
 <!-- term: candle_piercing | title: Piercing line and dark cloud cover | group: Candlesticks | covers: candle:piercing, candle:dark_cloud_cover -->
-Two-candle reversals. **Piercing line**: after a down day, the stock opens lower but closes above
-the middle of the previous body (bullish). **Dark cloud cover** is the bearish mirror image.
+Two-day turnarounds. After a down day, the stock opens even lower but recovers past the middle of
+the previous day's drop (*piercing line*, hopeful). The mirror image after an up day is *dark cloud
+cover* (a warning).
+
+[[visual:candle_piercing]]
 
 <!-- term: candle_soldiers | title: Three white soldiers and three black crows | group: Candlesticks | covers: candle:three_white_soldiers, candle:three_black_crows -->
-Three strong candles in a row in the same direction, each closing near its extreme. Soldiers are
-bullish, crows bearish.
+Three strong days in a row in the same direction, each closing near its best (or worst) level:
+*three white soldiers* (up, hopeful) or *three black crows* (down, a warning).
+
+[[visual:candle_soldiers]]
 
 <!-- term: candle_doji | title: Doji | group: Candlesticks | covers: candle:doji -->
-Open and close are almost equal: indecision. Neutral on its own, so it isn't drawn on the chart
-or counted as bullish or bearish.
+A day where the price ended almost exactly where it started: buyers and sellers tied. It signals
+indecision, so it's neither hopeful nor a warning on its own, and isn't drawn on the chart.
+
+[[visual:candle_doji]]
 
 <!-- term: ttm | title: TTM, revenue, net income, free cash flow | group: Fundamentals | covers: metric:revenue_ttm, metric:net_income_ttm, metric:fcf_ttm -->
-**TTM** (trailing twelve months) adds up the last four quarters. **Revenue** is total sales,
-**net income** is profit after all expenses and taxes, **free cash flow** is operating cash flow
-minus capital spending: the cash the business actually generates.
+*TTM* (trailing twelve months) means the last four quarters added together. *Revenue* is total
+sales, *net income* is the profit left after every cost and tax, and *free cash flow* is the cash
+the business actually brings in after paying to run and invest in itself.
 
 <!-- term: growth | title: Revenue and earnings growth | group: Fundamentals | covers: metric:revenue_growth, metric:earnings_growth, signal:fundamental.revenue_growth, signal:fundamental.earnings_growth -->
-TTM revenue or net income versus the TTM a year earlier (or latest quarter vs the same quarter
-last year when history is short). Scores: +25% revenue growth or +30% earnings growth = +1.
+How much sales (revenue) or profit (earnings) grew compared with a year earlier. Sales growing 25%
+or profit growing 30% scores +1.
 
 <!-- term: margins | title: Gross, operating and net margin | group: Fundamentals | covers: metric:gross_margin, metric:operating_margin, metric:net_margin, signal:fundamental.net_margin -->
-The share of revenue left after the cost of goods (gross), after operating expenses (operating)
-and after everything including taxes (net). Higher and stable margins suggest pricing power.
-A 20% net margin scores +1.
+How many cents of each sales dollar are left after paying for the products (*gross margin*), after
+running the company (*operating margin*), and after everything including taxes (*net margin*).
+Higher, steady margins suggest a business that can charge well for what it sells. A 20% net
+margin scores +1.
 
 <!-- term: roe | title: Return on equity (ROE) | group: Fundamentals | covers: metric:roe, signal:fundamental.roe -->
-TTM net income divided by average shareholders' equity: how much profit the company makes with
-shareholders' money. 15%+ is generally strong; 25% scores +1. Very high ROE can also come from
-heavy borrowing or buybacks.
+Profit compared with the money shareholders have in the company: how hard the business makes that
+money work. 15% or more is generally strong; 25% scores +1. Very high figures can also come from
+heavy borrowing.
 
 <!-- term: debt_to_equity | title: Debt / equity | group: Fundamentals | covers: metric:debt_to_equity, signal:fundamental.debt_to_equity -->
-Total borrowings divided by shareholders' equity. No debt scores +1, 1.5× scores 0, 3× or more −1.
-Hidden for banks and insurers, where borrowing (deposits) is the business itself.
+How much the company has borrowed compared with what shareholders own. No debt scores +1, 1.5
+times scores 0, 3 times or more −1. Hidden for banks and insurers, where borrowing (customer
+deposits) is the business itself.
 
 <!-- term: valuation | title: Market cap, P/E, P/S, P/B, EV/EBITDA | group: Valuation | covers: metric:market_cap, metric:pe, metric:ps, metric:pb, metric:ev_ebitda, signal:fundamental.pe_vs_history, signal:fundamental.ps_vs_history -->
-**Market cap** = share price × shares. **P/E** = market cap ÷ net income (how many years of
-current profit you pay for). **P/S** = ÷ revenue, **P/B** = ÷ book value (equity), **EV/EBITDA** =
-(market cap + debt − cash) ÷ operating profit before depreciation. The app scores P/E and P/S
-against the stock's **own 5-year range**: cheapest = +1, most expensive = −1.
+Ways to judge how expensive a stock is:
+- *Market cap*: the value of all its shares together.
+- *P/E* (price/earnings): how many years of today's profit you're paying for.
+- *P/S* (price/sales): the same against sales, useful when profits are small or negative.
+- *P/B* (price/book): against what the company owns minus what it owes.
+- *EV/EBITDA*: the whole company's value (including debt) against its operating profit.
+
+The app compares P/E and P/S with the stock's **own last five years**: cheapest = +1, most
+expensive = −1.
+
+[[visual:valuation_history]]
 
 <!-- term: fcf_yield | title: Free-cash-flow yield | group: Valuation | covers: metric:fcf_yield, signal:fundamental.fcf_yield -->
-TTM free cash flow divided by market cap: the cash "return" the business generates at today's
-price. 8% or more scores +1. Hidden for financial companies.
+The business's yearly free cash flow as a percentage of the share price's total value: roughly the
+cash "return" you buy at today's price. 8% or more scores +1. Hidden for banks and insurers.
 
 <!-- term: insider_buying | title: Insider net buying and cluster buys | group: Insiders | covers: signal:insider.net_buying_90d, event:insider_cluster_buy -->
-Open-market purchases minus sales by insiders over 90 days (excluding pre-planned 10b5-1 sales),
-as a share of the company's market value; 0.05% of market value scores ±1. A **cluster buy** is
-two or more insiders buying within 30 days.
+Shares bought minus shares sold by the company's own executives and directors over 90 days (leaving
+out pre-planned sales), compared with the company's total value. Two or more insiders buying
+within 30 days is marked as a *cluster buy*.
+
+[[visual:insider_cluster]]
 
 <!-- term: earnings_surprise | title: Earnings surprise | group: Earnings | covers: event:earnings_surprise -->
-How much reported EPS beat or missed the average analyst estimate, in percent. A 10% beat scores
-+1 on the announcement date.
+How far the company's reported profit per share landed above (*beat*) or below (*miss*) what
+analysts expected, in percent. A 10% beat scores +1 on the day of the announcement.
+
+[[visual:earnings_surprise]]
 
 <!-- term: news_sentiment | title: News sentiment (3 and 14 days) | group: News | covers: signal:news.sentiment_3d, signal:news.sentiment_14d -->
-The weighted average sentiment (−1 to +1) of news about the stock published in the last 3 or 14
-days. Each story counts by how central the stock is to it, the source's and author's weights, and
-the model's confidence. Only stories published before each day's close count for that day.
+The average mood of news about the stock over the last 3 or 14 days, from −1 (negative) to +1
+(positive). Stories count more when they're mainly about this company, come from sources you
+trust more, and when the model is confident about the mood. A story only counts from the trading
+day after it was published if it came out after the market closed.
+
+[[visual:news_sentiment]]
 
 <!-- term: news_buzz | title: News attention (buzz) | group: News | covers: signal:news.buzz -->
-The number of stories in the last 3 days compared with the stock's normal pace over the previous
-month (1.0 = normal). High attention amplifies the direction of the current sentiment; with
-neutral sentiment it scores 0.
+How many stories appeared in the last 3 days compared with the stock's usual pace (1.0 = normal).
+Lots of attention strengthens whatever the current mood is; with a neutral mood it scores 0.
 
 <!-- term: news_events | title: News events | group: News | covers: event:news_earnings_beat, event:news_earnings_miss, event:news_guidance_raise, event:news_guidance_cut, event:news_upgrade, event:news_downgrade, event:news_price_target_raise, event:news_price_target_cut, event:news_buyback, event:news_dividend_raise, event:news_dividend_cut, event:news_acquisition, event:news_regulatory_approval, event:news_regulatory_setback, event:news_lawsuit, event:news_executive_change, event:news_layoffs, event:news_offering, event:news_bankruptcy, event:news_recall -->
-Events detected from headline wording: earnings beats/misses, guidance raised/cut, analyst
-upgrades/downgrades and price-target changes, buybacks, dividend changes, M&A, regulatory
-approvals/setbacks, lawsuits and investigations, executive changes, layoffs, share offerings,
-bankruptcy risk and recalls. Directional ones (e.g. upgrade +, downgrade −) become signals on the
-day they're published; neutral ones (M&A, executive changes, layoffs) are shown as tags only.
+Things spotted from headline wording: results beating or missing expectations, forecasts (*guidance*)
+raised or cut, analysts upgrading or downgrading the stock or changing their *price target*,
+share buybacks, dividend changes, takeovers (*M&A*), regulator approvals or setbacks, lawsuits and
+investigations, leadership changes, layoffs, new share sales (*offerings*, which dilute existing
+shareholders), bankruptcy risk and product recalls. Hopeful or warning events become signals on
+the day they're published; neutral ones (takeovers, leadership changes, layoffs) are shown as
+labels only.

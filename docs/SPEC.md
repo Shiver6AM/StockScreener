@@ -28,7 +28,7 @@ This tool supports my decisions. It never trades on its own unless I explicitly 
 | **Data budget** | **Free tiers only** (for now) | Everything must run on free sources. Paid vendors sit behind the same adapter interface, so they can be switched on later without a rewrite. |
 | **Universe** | **My watchlist + the S&P 500**, US stocks | Refresh once a day after the close. Watchlist stocks get full news and social coverage. The rest of the S&P 500 gets prices, technicals and fundamentals for screening. Allow screening candidates to be promoted to the watchlist. |
 | **Front end** | **Streamlit MVP first** | Build the Phase 1–5 dashboard in Streamlit, on top of a clean FastAPI/service layer, so a Next.js UI can replace it later without touching the backend. |
-| **Hosting** | **A free cloud tier** (e.g., Oracle Cloud Always Free) | Must run within small, free resources. Use Docker Compose, keep the memory footprint small, use Tailscale for private access, and back up nightly to free object storage. |
+| **Hosting** | **Supabase + Render + GitHub Actions**, all on free tiers (replaces the earlier "free cloud tier" choice; see Section 5) | Scheduled batch jobs instead of always-on workers. Keep the Supabase database under 500 MB by storing bulk history as Parquet files in object storage. The dashboard runs on Render's free tier (it sleeps when idle and takes about a minute to wake). |
 | **Brokerage** | **Eventually auto-trade** | Early phases: CSV holdings import plus paper trading. Late phase: automated execution through a broker API (e.g., Alpaca, which has free paper trading). It must pass a paper-trading period first, with hard position and loss limits, a manual kill switch, and full audit logging. Keep the order/execution layer behind an interface from the start. |
 
 **Two default model profiles:**
@@ -223,15 +223,17 @@ Claude Code should evaluate and confirm or challenge these choices in `ARCHITECT
 | Data processing | **pandas / Polars**, NumPy | Polars for speed on large price histories |
 | Technical analysis | **TA-Lib** + **pandas-ta** (or custom) | Standard indicator and candlestick library |
 | Backtesting | Custom event-driven engine, possibly using **vectorbt** for fast vectorized sweeps | Off-the-shelf engines don't handle news/fundamental replay well |
-| Database | **PostgreSQL + TimescaleDB** | Relational data plus efficient time series in one database |
-| Vector search | **pgvector** (in the same Postgres) | News deduplication and semantic search |
-| Cache / queue | **Redis** | Caching, rate-limit tracking, job queue |
-| Scheduling / pipelines | **Celery or ARQ** for jobs; consider **Prefect/Dagster** for ingestion pipelines | Recurring fetches, backfills, retries |
+| Database (current / app data) | **Supabase Postgres** (free tier: 500 MB) | Watchlists, model configs, latest scores, recent news, alerts. Plain Postgres tables (TimescaleDB is not available on new Supabase projects). |
+| Historical / bulk data | **Parquet files** in object storage (e.g., Cloudflare R2's free tier), queried with **DuckDB** or Polars | Years of price bars, the full news archive, score history and backtest inputs, without filling the database |
+| Vector search | **pgvector** (in Supabase), for recent news only | News deduplication and semantic search |
+| Auth | **Supabase Auth** | Works for the web dashboard now and a mobile/PWA front end later |
+| Scheduling / pipelines | **GitHub Actions scheduled workflows** running Python jobs | Free batch runs: an evening run after market close, plus a few intraday news pulls. Cache the FinBERT model between runs. No Redis or Celery needed at this stage. |
+| Dashboard hosting | **Render** free web service | Streamlit MVP now. Later a Next.js PWA (installable on a phone) using Supabase directly. |
 | NLP / AI | **FinBERT** (local), **Claude API** (Anthropic SDK) | Cheap bulk sentiment plus smart extraction and summaries |
 | Frontend | **Next.js (React) + TypeScript**, **Tailwind + shadcn/ui** | Modern, fast, good component ecosystem |
 | Charts | **TradingView Lightweight Charts** (price), **Recharts/ECharts** (analytics) | Professional financial charts |
 | Auth | Simple single-user auth at first (e.g., Auth.js or an auth proxy) | Personal tool; can expand later |
-| Packaging | **Docker + Docker Compose** | One command to run everything locally or on a server |
+| Packaging | **Docker** (Render deploy) + **Docker Compose** (local dev) | Same image locally and in production |
 | Testing | pytest, Playwright (UI), dedicated look-ahead-bias tests | Correctness matters more than usual |
 | Tooling | uv (Python deps), ruff, mypy, pre-commit, GitHub Actions CI | |
 
@@ -241,16 +243,24 @@ Claude Code should evaluate and confirm or challenge these choices in `ARCHITECT
 
 ## 5. Where It Should Live (Hosting)
 
-**Recommended path:**
-1. **Code:** a private GitHub repository.
-2. **Development:** run locally with Docker Compose.
-3. **Always-on deployment:** a single **VPS** (e.g., Hetzner, DigitalOcean or Linode; roughly $10–40/month for 4–8 GB RAM) running the same Docker Compose stack. Ingestion and alerts need something running 24/7.
-4. **Private access:** keep it off the public internet using **Tailscale** (or Cloudflare Tunnel + Access), so only my devices can reach the dashboard.
-5. **Backups:** nightly Postgres dumps to object storage (e.g., Backblaze B2 or S3).
+**Chosen setup (free tiers):**
 
-**Alternatives:**
-- **Home server / spare PC / NAS:** cheapest; works fine with Tailscale.
-- **Managed cloud** (AWS/GCP/Azure, or Railway/Render/Fly.io plus managed Postgres such as Timescale Cloud, Neon or Supabase): less maintenance, higher cost. Better if it ever becomes multi-user.
+| Piece | Service | Free-tier constraints to design around |
+|---|---|---|
+| Code + CI + scheduled jobs | **GitHub** (private repo `Shiver6AM/StockScreener`) + **GitHub Actions** | Monthly Actions-minutes allowance for private repos. Keep jobs efficient and incremental. Scheduled runs can start a few minutes late, which is fine for daily data. |
+| App database + auth | **Supabase** | 500 MB database, 5 GB egress, 2 active projects, **pauses after 1 week of inactivity** (daily jobs should keep it active). |
+| Bulk history | **Parquet files in object storage** (e.g., Cloudflare R2 free tier) | Partition by dataset/ticker/year. Write only new data on each run. |
+| Dashboard | **Render** free web service | Sleeps after 15 minutes idle (about 1 minute to wake). 512 MB RAM, so **no heavy ML in the web process**. Don't use Render's free Postgres (it expires). |
+| Local development | Docker Compose (or a local Supabase via the Supabase CLI) | Same code paths as production. |
+
+**Rules for the architecture:**
+- All heavy work (ingestion, FinBERT, indicators, scoring, backtests over full history) runs in **batch jobs**, not in the web app.
+- The web app reads precomputed results from Supabase, plus Parquet files for charts and backtests.
+- Track database size and Actions minutes on a status page, with a warning at 80% of each free limit.
+- Secrets live in GitHub Actions secrets, Render environment variables and Supabase settings. Never in the repo.
+- Backups: a weekly export of key Supabase tables to object storage (the free tier has no automated backups).
+
+**Upgrade path when free tiers run out:** Supabase Pro (~$25/month: 8 GB, no pausing, backups), Render Starter (~$7/month: no sleeping), or move to a small VPS running Docker Compose. The code shouldn't need structural changes for any of these.
 
 Secrets (API keys) go in `.env` files that are **never committed**, or in a secrets manager in production.
 
@@ -259,7 +269,7 @@ Secrets (API keys) go in `.env` files that are **never committed**, or in a secr
 ## 6. Data Model (initial sketch for Claude Code to refine)
 
 - `securities` (ticker, name, exchange, sector, industry, active/delisted dates)
-- `price_bars` (hypertable: security, timeframe, ts, OHLCV, adjusted fields)
+- `price_bars` (security, timeframe, ts, OHLCV, adjusted fields; full history in Parquet, a recent window in Supabase)
 - `corporate_actions`, `fundamentals` (with `period_end` **and** `filed_at`), `earnings_events`, `insider_trades`
 - `sources` (type, name, base weight, credibility score, enabled) → `authors` (source, handle/name, weight, credibility)
 - `content_items` (source, author, url, title, body/summary, published_at, ingested_at, embedding, dedup_group)

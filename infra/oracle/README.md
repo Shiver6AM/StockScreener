@@ -205,11 +205,32 @@ grep ^SEC_USER_AGENT .env            # should print the line once
 bash infra/oracle/deploy.sh
 ```
 
-## 10. Day-to-day
+## 10. Automatic updates (recommended)
+
+Once this is on, the server checks GitHub every 5 minutes. When `main` has a new commit whose
+GitHub checks have passed, it runs `deploy.sh` for you and posts the result to your Discord
+webhook (`DISCORD_ADMIN_WEBHOOK_URL` in `.env`, if set). Run once:
+
+```bash
+cd ~/stockscreener && bash infra/oracle/install-auto-update.sh
+```
+
+- Only `main` is deployed, and only after its checks pass. A commit whose checks or deploy
+  failed is skipped (you get one Discord message) until a newer commit arrives.
+- It never overlaps with a manual `deploy.sh`.
+- See what it did: `journalctl -u stockscreener-update -n 50`. Check right now:
+  `sudo systemctl start stockscreener-update`. Last deploy output:
+  `~/.local/state/stockscreener/last-deploy.log`.
+- Turn off: `bash infra/oracle/install-auto-update.sh --remove`.
+
+After you change `.env`, still run `bash infra/oracle/deploy.sh` yourself (nothing new on GitHub
+means nothing to trigger an update).
+
+## 11. Day-to-day
 
 | Task | Command (from `~/stockscreener`) |
 |---|---|
-| Update to the latest version | `bash infra/oracle/deploy.sh` |
+| Update to the latest version now | `bash infra/oracle/deploy.sh` (automatic if section 10 is on) |
 | See status | `docker compose -f infra/docker-compose.yml --env-file .env ps` |
 | Follow logs | `docker compose -f infra/docker-compose.yml --env-file .env logs -f worker` |
 | List users | `docker compose -f infra/docker-compose.yml --env-file .env exec api stockscreener list-users` |

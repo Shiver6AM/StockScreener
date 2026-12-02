@@ -51,7 +51,7 @@ The look-ahead-bias suite (`tests/lookahead`) arrives with scoring (Phase 4) and
 - Guide/glossary text lives in `ui/streamlit/guide_content.md`; `tests/unit/test_guide_coverage.py` fails if any indicator/event/signal/metric lacks a glossary entry, so add one with every new signal.
 - Signals: continuous (last ~400 days) + events (full history), score −1..+1, `available_at` = session close. Writes are incremental; pass `full_ids` after a price re-fetch.
 - Tests use recorded fixtures in `tests/fixtures/` (yfinance CSVs, Bank of Canada JSON, trimmed Wikipedia tables) and `tests/helpers.FakePriceProvider`. No live calls in tests.
-- `infra/`: Compose stack, Dockerfiles (multi-arch), `oracle/` deploy guide and scripts (incl. `retry-create.sh`).
+- `infra/`: Compose stack, Dockerfiles (multi-arch), `oracle/` deploy guide and scripts (incl. `retry-create.sh`; `auto-update.sh` + `install-auto-update.sh` = systemd timer that deploys `main` after its GitHub checks pass, so merging to `main` deploys).
 - UI pages: `ui/streamlit/page_*.py`; charts in `charts.py` (unit-tested in `ui/tests`). Streamlit sessions don't survive a browser reload (log in again).
 
 ## Non-negotiable rules

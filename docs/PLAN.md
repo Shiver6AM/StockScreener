@@ -146,6 +146,10 @@ Items requested by the owner. Pick up between phases or alongside a related phas
 - [x] Every modal carries the "Personal research tool, not investment advice" note.
 - [x] Tests: every chart panel, signal type and metric shown in the UI has a guide entry (so new indicators can't ship undocumented).
 
+### B2. Automatic deploys *(requested 2026-12-02, built 2026-12-02)*
+
+- [x] Server-side timer (every 5 min) deploys new commits on `main` once their GitHub checks pass; result posted to the admin Discord webhook; failed commits skipped until a newer one; shared lock with `deploy.sh`.
+
 ## Working agreements
 
 - Small PRs/commits per task, with tests. Update docs when behaviour changes.

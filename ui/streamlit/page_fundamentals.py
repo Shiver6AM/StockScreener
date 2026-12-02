@@ -3,6 +3,7 @@
 from typing import Any
 
 from common import call
+from guide import earnings_insights, fundamentals_insights, guide_button, insiders_insights
 
 import streamlit as st
 
@@ -35,6 +36,7 @@ def fundamentals_section(symbol: str) -> None:
     data = call(lambda c: c.fundamentals(symbol))
     if not data:
         return
+    guide_button("fundamentals", fundamentals_insights(data), symbol)
     if data["status"] != "ok":
         st.info(f"No fundamentals yet. {data.get('note') or ''}")
         return
@@ -99,6 +101,7 @@ def insiders_section(symbol: str) -> None:
     data = call(lambda c: c.insiders(symbol))
     if not data:
         return
+    guide_button("insiders", insiders_insights(data), symbol)
     if not data["available"]:
         st.info(data["note"])
         return
@@ -151,6 +154,7 @@ def earnings_section(symbol: str) -> None:
     data = call(lambda c: c.earnings(symbol))
     if not data:
         return
+    guide_button("earnings", earnings_insights(data), symbol)
     up = data["upcoming"]
     if up:
         c = st.columns(3)

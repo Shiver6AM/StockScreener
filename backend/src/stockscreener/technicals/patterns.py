@@ -174,6 +174,29 @@ def detect_candlesticks(df: pl.DataFrame) -> pl.DataFrame:
     return pl.concat(frames).cast(EVENT_SCHEMA)  # type: ignore[arg-type]
 
 
+CANDLE_DESCRIPTIONS = {
+    "engulfing": "Body fully covers the previous day's body in the opposite direction",
+    "hammer": "Long lower wick after a decline: buyers stepped in",
+    "inverted_hammer": "Long upper wick after a decline: possible bottom",
+    "hanging_man": "Long lower wick after a rise: possible top",
+    "shooting_star": "Long upper wick after a rise: buyers couldn't hold the highs",
+    "morning_star": "Three-candle bullish reversal after a decline",
+    "evening_star": "Three-candle bearish reversal after a rise",
+    "harami": "Small candle inside the previous large body: hesitation",
+    "piercing": "Opens lower, closes above the middle of the previous down day",
+    "dark_cloud_cover": "Opens higher, closes below the middle of the previous up day",
+    "three_white_soldiers": "Three strong up days in a row",
+    "three_black_crows": "Three strong down days in a row",
+    "doji": "Open and close almost equal: indecision",
+}
+
+
+def event_description(event: str) -> str:
+    if event.startswith("candle."):
+        return CANDLE_DESCRIPTIONS.get(event.removeprefix("candle."), "")
+    return EVENTS[event].description if event in EVENTS else ""
+
+
 def event_label(event: str) -> str:
     if event.startswith("candle."):
         key = event.removeprefix("candle.")

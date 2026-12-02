@@ -2,6 +2,7 @@
 
 from charts import build_chart
 from common import call, fmt_num, fmt_pct, open_stock
+from guide import chart_insights, guide_button, signal_insights
 from page_fundamentals import earnings_section, fundamentals_section, insiders_section
 
 import streamlit as st
@@ -109,6 +110,19 @@ def technicals_section(symbol: str) -> None:
     if not data or not data.get("dates"):
         st.info("No chart data yet.")
         return
+    g = st.columns(4)
+    for col, (key, label) in zip(
+        g,
+        [
+            ("chart.price", "ⓘ Price chart"),
+            ("chart.volume", "ⓘ Volume"),
+            ("chart.rsi", "ⓘ RSI"),
+            ("chart.macd", "ⓘ MACD"),
+        ],
+        strict=True,
+    ):
+        with col:
+            guide_button(key, chart_insights(key, data), symbol, label=label)
     st.plotly_chart(
         build_chart(data, overlays, show_events, show_candles), use_container_width=True
     )
@@ -119,6 +133,7 @@ def technicals_section(symbol: str) -> None:
     left, right = st.columns(2)
     with left:
         st.subheader(f"Signal readings ({sig['as_of']})")
+        guide_button("signals.readings", signal_insights("signals.readings", sig), symbol)
         st.caption("Score from -1 (bearish) to +1 (bullish). Trend/momentum view.")
         st.dataframe(
             [
@@ -134,12 +149,23 @@ def technicals_section(symbol: str) -> None:
             hide_index=True,
             use_container_width=True,
             column_config={
-                "Value": st.column_config.NumberColumn(format="%.2f"),
-                "Score": st.column_config.ProgressColumn(min_value=-1, max_value=1, format="%+.2f"),
+                "Group": st.column_config.TextColumn(
+                    help="Trend, momentum, volatility, volume, relative strength or 52-week range"
+                ),
+                "Value": st.column_config.NumberColumn(
+                    format="%.2f", help="The indicator's raw value (see the Glossary)"
+                ),
+                "Score": st.column_config.ProgressColumn(
+                    min_value=-1,
+                    max_value=1,
+                    format="%+.2f",
+                    help="-1 = bearish, 0 = neutral, +1 = bullish",
+                ),
             },
         )
     with right:
         st.subheader("Recent events (90 days)")
+        guide_button("signals.events", signal_insights("signals.events", sig), symbol)
         events = [e for e in sig["recent_events"] if e["signal_type"] != "candle.doji"]
         if events:
             st.dataframe(
@@ -153,6 +179,7 @@ def technicals_section(symbol: str) -> None:
         else:
             st.write("None.")
         st.subheader("How these events played out here")
+        guide_button("signals.hit_rates", signal_insights("signals.hit_rates", sig), symbol)
         st.caption(sig["hit_rate_note"])
         st.dataframe(
             [
@@ -167,9 +194,17 @@ def technicals_section(symbol: str) -> None:
             hide_index=True,
             use_container_width=True,
             column_config={
-                "Hit rate": st.column_config.ProgressColumn(
-                    min_value=0, max_value=100, format="%.0f%%"
+                "Times": st.column_config.NumberColumn(
+                    help="How many times it happened. Fewer than ~10 is too few to trust"
                 ),
-                "Avg move %": st.column_config.NumberColumn(format="%+.2f"),
+                "Hit rate": st.column_config.ProgressColumn(
+                    min_value=0,
+                    max_value=100,
+                    format="%.0f%%",
+                    help="Share of times the price moved in the event's direction over 10 days",
+                ),
+                "Avg move %": st.column_config.NumberColumn(
+                    format="%+.2f", help="Average 10-day move in the event's direction"
+                ),
             },
         )

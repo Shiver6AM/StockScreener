@@ -15,7 +15,12 @@ from stockscreener.markets import Market, SymbolError, display_symbol
 from stockscreener.prices import load_bars, with_adjusted_close
 from stockscreener.securities import find_security
 from stockscreener.technicals.indicators import INDICATORS, compute_indicators
-from stockscreener.technicals.patterns import detect_events, event_label, hit_rates
+from stockscreener.technicals.patterns import (
+    detect_events,
+    event_description,
+    event_label,
+    hit_rates,
+)
 from stockscreener.technicals.signals import CONTINUOUS, signal_label
 
 router = APIRouter(prefix="/securities", tags=["securities"])
@@ -143,7 +148,12 @@ async def chart(
         "indicators": {k: _col(view, k) for k in INDICATORS},
         "indicator_labels": INDICATORS,
         "events": [
-            {**e, "date": e["date"].isoformat(), "label": event_label(e["event"])}
+            {
+                **e,
+                "date": e["date"].isoformat(),
+                "label": event_label(e["event"]),
+                "description": event_description(e["event"]),
+            }
             for e in ev_view.to_dicts()
         ],
     }

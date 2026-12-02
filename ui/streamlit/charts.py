@@ -76,7 +76,9 @@ def build_chart(
         g = groups.setdefault((e["direction"], is_candle), {"x": [], "y": [], "text": []})
         g["x"].append(e["date"])
         g["y"].append(low * 0.985 if e["direction"] > 0 else high * 1.015)
-        g["text"].append(e["label"])
+        g["text"].append(
+            e["label"] + (f"<br><i>{e['description']}</i>" if e.get("description") else "")
+        )
     for (direction, is_candle), g in groups.items():
         fig.add_trace(
             go.Scatter(

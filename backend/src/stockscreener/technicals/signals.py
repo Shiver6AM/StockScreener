@@ -164,4 +164,8 @@ def signal_label(signal_type: str) -> str:
     for s in CONTINUOUS:
         if s.key == signal_type:
             return s.label
+    if signal_type.startswith(("fundamental.", "insider.", "event.earnings", "event.insider")):
+        from stockscreener.fundamentals.signals import signal_label as fund_label
+
+        return fund_label(signal_type)
     return event_label(signal_type.removeprefix("event."))

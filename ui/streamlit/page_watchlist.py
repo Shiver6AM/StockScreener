@@ -22,6 +22,13 @@ def _row(item: dict[str, Any]) -> dict[str, Any]:
         "vs 200-day %": vs200,
         "vs benchmark (63d)": s.get("relative.rs63"),
         "52-week range": pos,
+        "P/E": s.get("fundamental.pe_vs_history"),
+        "Rev growth": (
+            s["fundamental.revenue_growth"] * 100
+            if s.get("fundamental.revenue_growth") is not None
+            else None
+        ),
+        "Next earnings": item.get("next_earnings") or "",
         "Recent events": ", ".join(item["recent_events"]) or "",
         "Status": "Ready" if item["status"] == "ready" else "Loading history…",
     }
@@ -93,6 +100,10 @@ def watchlist_page() -> None:
             "vs benchmark (63d)": st.column_config.NumberColumn(
                 format="%+.1f pts", help="Return over 63 sessions minus the benchmark's"
             ),
+            "P/E": st.column_config.NumberColumn(format="%.1f"),
+            "Rev growth": st.column_config.NumberColumn(
+                format="%+.0f%%", help="Revenue growth, trailing 12 months vs the year before"
+            ),
             "52-week range": st.column_config.ProgressColumn(
                 min_value=0, max_value=1, format="%.2f", help="0 = 52-week low, 1 = high"
             ),
@@ -138,6 +149,12 @@ def home_page() -> None:
             f"**{i['symbol']}** {fmt_num(i['last_close'])} {i['currency']} "
             f"({fmt_pct(i['change_1d_pct'], 2)}): {i['name']}"
         )
+    upcoming = call(lambda c: c.upcoming_earnings(14)) or []
+    if upcoming:
+        st.subheader("Earnings in the next 2 weeks")
+        for u in upcoming:
+            est = "" if u["eps_estimate"] is None else f" (EPS est. {u['eps_estimate']:.2f})"
+            st.write(f"**{u['date']}**: {u['symbol']}, {u['name']}{est}")
     events = [(i["symbol"], e) for i in items for e in i["recent_events"]]
     if events:
         st.subheader("Signals in the last week")

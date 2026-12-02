@@ -18,8 +18,10 @@ from stockscreener.workers.jobs import (
     daily_prices,
     heartbeat,
     resource_monitor,
+    sec_daily,
     signals_all,
     sync_universes,
+    yahoo_fundamentals,
 )
 
 logging.basicConfig(level=get_settings().log_level)
@@ -44,6 +46,8 @@ class WorkerSettings:
         daily_fx,
         backfill_security,
         bootstrap,
+        sec_daily,
+        yahoo_fundamentals,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(heartbeat, second=0, run_at_startup=True),  # every minute
@@ -51,6 +55,10 @@ class WorkerSettings:
         cron(sync_universes, weekday=6, hour=6, minute=10, timeout=1800),  # Sundays
         cron(daily_fx, weekday=WEEKDAYS, hour=17, minute=15, timeout=600),
         cron(daily_prices, weekday=WEEKDAYS, hour=18, minute=15, timeout=4 * 3600),
+        # SEC runs every day: filings and Form 4s also arrive on weekends' Monday backlog,
+        # and Sundays refresh the ticker->CIK mapping.
+        cron(sec_daily, hour=19, minute=30, timeout=6 * 3600),
+        cron(yahoo_fundamentals, weekday=5, hour=7, minute=20, timeout=4 * 3600),  # Saturdays
     ]
     on_startup = on_startup
     max_jobs = 4

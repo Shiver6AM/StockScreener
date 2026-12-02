@@ -2,6 +2,7 @@
 
 from charts import build_chart
 from common import call, fmt_num, fmt_pct, open_stock
+from page_fundamentals import earnings_section, fundamentals_section, insiders_section
 
 import streamlit as st
 
@@ -71,6 +72,18 @@ def stock_page() -> None:
     )
     m[1].metric("History", f"{info['history_days']:,} days")
 
+    tabs = st.tabs(["📈 Chart & technicals", "📊 Fundamentals", "👤 Insiders", "📅 Earnings"])
+    with tabs[0]:
+        technicals_section(symbol)
+    with tabs[1]:
+        fundamentals_section(symbol)
+    with tabs[2]:
+        insiders_section(symbol)
+    with tabs[3]:
+        earnings_section(symbol)
+
+
+def technicals_section(symbol: str) -> None:
     c1, c2, c3 = st.columns([2, 3, 3])
     rng = c1.selectbox("Range", list(RANGES), index=2)
     overlays = set(

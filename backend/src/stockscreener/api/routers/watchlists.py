@@ -11,7 +11,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from stockscreener.api.deps import CurrentUser, DbSession
 from stockscreener.api.queue import enqueue
-from stockscreener.db.models import PriceBar, Security, Signal, Watchlist, WatchlistItem
+from stockscreener.db.models import (
+    EarningsEvent,
+    PriceBar,
+    Security,
+    Signal,
+    Watchlist,
+    WatchlistItem,
+)
 from stockscreener.markets import SymbolError, display_symbol
 from stockscreener.providers.base import SymbolNotFoundError
 from stockscreener.providers.router import PriceRouter, default_router
@@ -21,7 +28,14 @@ from stockscreener.technicals.signals import CONTINUOUS, signal_label
 router = APIRouter(prefix="/watchlists", tags=["watchlists"])
 
 DEFAULT_NAME = "My watchlist"
-SUMMARY_SIGNALS = ["momentum.rsi14", "trend.price_vs_sma200", "relative.rs63", "range.pos52w"]
+SUMMARY_SIGNALS = [
+    "momentum.rsi14",
+    "trend.price_vs_sma200",
+    "relative.rs63",
+    "range.pos52w",
+    "fundamental.pe_vs_history",  # value = P/E
+    "fundamental.revenue_growth",
+]
 
 
 def get_price_router() -> PriceRouter:
@@ -59,6 +73,7 @@ class ItemOut(BaseModel):
     change_1d_pct: float | None
     signals: dict[str, float | None]
     recent_events: list[str]
+    next_earnings: date | None = None
 
 
 class WatchlistDetail(BaseModel):
@@ -152,6 +167,13 @@ async def _item_summary(db: AsyncSession, item: WatchlistItem, sec: Security) ->
     change = None
     if len(last_two) == 2 and last_two[1].close:
         change = round((last_two[0].close / last_two[1].close - 1) * 100, 2)
+    next_earnings = await db.scalar(
+        select(func.min(EarningsEvent.event_date)).where(
+            EarningsEvent.security_id == sec.id,
+            EarningsEvent.status == "upcoming",
+            EarningsEvent.event_date >= date.today(),
+        )
+    )
     return ItemOut(
         security_id=sec.id,
         symbol=display_symbol(sec.symbol, sec.market),
@@ -165,6 +187,7 @@ async def _item_summary(db: AsyncSession, item: WatchlistItem, sec: Security) ->
         change_1d_pct=change,
         signals=sig_rows,
         recent_events=events,
+        next_earnings=next_earnings,
     )
 
 

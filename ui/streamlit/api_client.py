@@ -101,3 +101,24 @@ class ApiClient:
     def signals(self, symbol: str) -> dict[str, Any]:
         result: dict[str, Any] = self._request("GET", f"/securities/{symbol}/signals")
         return result
+
+    # --- fundamentals ---
+    def fundamentals(self, symbol: str) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", f"/securities/{symbol}/fundamentals")
+        return result
+
+    def insiders(self, symbol: str, days: int = 365) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "GET", f"/securities/{symbol}/insiders", params={"days": days}
+        )
+        return result
+
+    def earnings(self, symbol: str) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", f"/securities/{symbol}/earnings")
+        return result
+
+    def upcoming_earnings(self, days: int = 30) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request(
+            "GET", "/earnings/upcoming", params={"days": days}
+        )
+        return result

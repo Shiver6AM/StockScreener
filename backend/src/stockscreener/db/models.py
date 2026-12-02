@@ -72,6 +72,9 @@ class Security(Base):
     sector: Mapped[str | None] = mapped_column(String(100))
     industry: Mapped[str | None] = mapped_column(String(150))
     cik: Mapped[str | None] = mapped_column(String(10))  # SEC CIK, if it files with the SEC
+    # Where fundamentals come from: "sec" (EDGAR filings), "yahoo" (fallback), or None
+    fundamentals_source: Mapped[str | None] = mapped_column(String(16))
+    fundamentals_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     listed_on: Mapped[date | None] = mapped_column(Date)
     delisted_on: Mapped[date | None] = mapped_column(Date)
@@ -234,3 +237,105 @@ class ProviderUsage(Base):
     day: Mapped[date] = mapped_column(Date, primary_key=True)
     requests: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     errors: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+
+
+class FundamentalFact(Base):
+    """One reported value for a metric and period, as it was first published.
+
+    Restatements are kept as additional rows with a later `available_at`, so a reader can
+    see exactly what was known at any moment (point-in-time).
+    period_type: "Q" (3-month), "FY" (annual), "I" (instant/balance sheet).
+    """
+
+    __tablename__ = "fundamental_facts"
+    __table_args__ = (
+        Index("ix_fundamental_facts_security_id_available_at", "security_id", "available_at"),
+    )
+
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    metric: Mapped[str] = mapped_column(String(40), primary_key=True)
+    period_type: Mapped[str] = mapped_column(String(2), primary_key=True)
+    period_end: Mapped[date] = mapped_column(Date, primary_key=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    period_start: Mapped[date | None] = mapped_column(Date)
+    value: Mapped[float] = mapped_column(Float)
+    unit: Mapped[str] = mapped_column(String(16))
+    form: Mapped[str | None] = mapped_column(String(16))
+    accession: Mapped[str | None] = mapped_column(String(25))
+    source: Mapped[str] = mapped_column(String(16))
+    date_estimated: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class EarningsEvent(Base):
+    """Earnings announcements: reported (with EPS actual/estimate) and upcoming."""
+
+    __tablename__ = "earnings_events"
+
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    event_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    status: Mapped[str] = mapped_column(String(10))  # reported | upcoming
+    period_end: Mapped[date | None] = mapped_column(Date)
+    announced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    eps_estimate: Mapped[float | None] = mapped_column(Float)
+    eps_actual: Mapped[float | None] = mapped_column(Float)
+    surprise_pct: Mapped[float | None] = mapped_column(Float)
+    revenue_estimate: Mapped[float | None] = mapped_column(Float)
+    source: Mapped[str] = mapped_column(String(16))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class InsiderTransaction(Base):
+    """A non-derivative transaction from an SEC Form 4 filing."""
+
+    __tablename__ = "insider_transactions"
+    __table_args__ = (
+        Index(
+            "ix_insider_transactions_security_id_transaction_date",
+            "security_id",
+            "transaction_date",
+        ),
+    )
+
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    accession: Mapped[str] = mapped_column(String(25), primary_key=True)
+    line_no: Mapped[int] = mapped_column(Integer, primary_key=True)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    insider_name: Mapped[str] = mapped_column(String(200))
+    insider_cik: Mapped[str | None] = mapped_column(String(10))
+    role: Mapped[str] = mapped_column(String(200))
+    is_director: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_officer: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_ten_pct_owner: Mapped[bool] = mapped_column(Boolean, default=False)
+    transaction_date: Mapped[date] = mapped_column(Date)
+    code: Mapped[str] = mapped_column(String(2))  # P buy, S sale, A award, M exercise, F tax...
+    acquired: Mapped[bool] = mapped_column(Boolean)  # True = acquired (A), False = disposed (D)
+    shares: Mapped[float] = mapped_column(Float)
+    price: Mapped[float | None] = mapped_column(Float)
+    shares_after: Mapped[float | None] = mapped_column(Float)
+    direct: Mapped[bool] = mapped_column(Boolean, default=True)
+    planned_10b5_1: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class SecFiling(Base):
+    """Filings seen for a company (so each one is processed once)."""
+
+    __tablename__ = "sec_filings"
+    __table_args__ = (Index("ix_sec_filings_security_id_form", "security_id", "form"),)
+
+    accession: Mapped[str] = mapped_column(String(25), primary_key=True)
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    form: Mapped[str] = mapped_column(String(16))
+    filing_date: Mapped[date] = mapped_column(Date)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    report_date: Mapped[date | None] = mapped_column(Date)
+    items: Mapped[str | None] = mapped_column(String(100))
+    primary_document: Mapped[str | None] = mapped_column(String(200))
+    processed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

@@ -10,6 +10,14 @@ from stockscreener.config import get_settings
 from stockscreener.constants import IDLE_WARNING_SENT_KEY, WORKER_HEARTBEAT_KEY
 from stockscreener.db.models import PriceBar, Security, UniverseMember
 from stockscreener.db.session import get_sessionmaker
+from stockscreener.ingestion.fundamental_signals import compute_fundamental_signals
+from stockscreener.ingestion.fundamentals import (
+    FundReport,
+    sync_cik_map,
+    update_earnings,
+    update_sec,
+    update_yahoo_statements,
+)
 from stockscreener.ingestion.fx import ingest_fx
 from stockscreener.ingestion.prices import ingest_prices
 from stockscreener.ingestion.signals import compute_signals
@@ -18,8 +26,11 @@ from stockscreener.ingestion.universes import ensure_benchmarks, sync_universe
 from stockscreener.markets import display_symbol
 from stockscreener.notify import notify_admin
 from stockscreener.providers.bankofcanada import BankOfCanadaFx
+from stockscreener.providers.base import ProviderError
 from stockscreener.providers.router import default_router
+from stockscreener.providers.sec import SecClient
 from stockscreener.providers.wikipedia import WikipediaUniverse
+from stockscreener.providers.yahoo_fundamentals import YahooFundamentals
 from stockscreener.resources import record_sample, utilization_summary
 from stockscreener.securities import tracked_securities
 
@@ -134,4 +145,79 @@ async def bootstrap(ctx: dict[str, Any]) -> dict[str, Any]:
     if not bars:
         done["daily_fx"] = await daily_fx(ctx)
         done["daily_prices"] = await daily_prices(ctx)
+    async with get_sessionmaker()() as db:
+        checked = await db.scalar(
+            select(func.count())
+            .select_from(Security)
+            .where(Security.fundamentals_checked_at.is_not(None))
+        )
+    if not checked:
+        done["sec_daily"] = await sec_daily(ctx)
+        done["yahoo_fundamentals"] = await yahoo_fundamentals(ctx)
     return done or {"skipped": "data already present"}
+
+
+def _report_details(job_details: dict[str, Any], report: FundReport) -> None:
+    job_details.update(
+        companies=report.companies,
+        facts_updated=len(report.facts_updated),
+        form4_filings=report.form4_filings,
+        insider_rows=report.insider_rows,
+        earnings_releases=report.earnings_releases,
+    )
+
+
+async def sec_daily(ctx: dict[str, Any]) -> dict[str, Any]:
+    """New SEC filings: financial facts, insider trades, earnings releases. Then fundamental
+    signals for everything tracked (valuations move with prices every day)."""
+    client = SecClient()
+    changed: set[int] = set()
+    async with track_job("sec_daily") as job, get_sessionmaker()() as db:
+        if not client.configured:
+            job.warn("SEC_USER_AGENT is not set: SEC data is disabled (add it to .env)")
+        else:
+            secs = await tracked_securities(db)
+            weekly_due = (
+                not any(s.fundamentals_source for s in secs) or datetime.now(UTC).weekday() == 6
+            )
+            if weekly_due:
+                job.details["cik_map"] = await sync_cik_map(db, client, secs)
+            report = await update_sec(db, client, secs)
+            changed = report.changed_ids
+            _report_details(job.details, report)
+            for w in report.warnings[:100]:
+                job.warn(w)
+            job.details["sec_requests"] = client.requests
+    async with track_job("fundamental_signals") as job, get_sessionmaker()() as db:
+        secs = await tracked_securities(db)
+        job.details["signals_written"] = await compute_fundamental_signals(db, secs, changed)
+    return job.details
+
+
+async def yahoo_fundamentals(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Weekly: earnings dates/estimates/surprises for all tracked stocks, and financial
+    statements for those without SEC data."""
+    yahoo = YahooFundamentals()
+    async with track_job("yahoo_fundamentals") as job, get_sessionmaker()() as db:
+        secs = await tracked_securities(db)
+        report = FundReport()
+        for sec in secs:
+            try:
+                await update_earnings(db, yahoo, sec, report)
+                if sec.fundamentals_source != "sec":
+                    await update_yahoo_statements(db, yahoo, sec, report)
+            except ProviderError as exc:
+                await db.rollback()
+                report.warnings.append(f"{display_symbol(sec.symbol, sec.market)}: {exc}")
+        job.details.update(
+            statements_updated=len(report.facts_updated),
+            yahoo_requests=yahoo.requests,
+            yahoo_errors=yahoo.errors,
+        )
+        for w in report.warnings[:100]:
+            job.warn(w)
+        signals = await compute_fundamental_signals(
+            db, [s for s in secs if s.id in report.changed_ids], report.changed_ids
+        )
+        job.details["signals_written"] = signals
+    return job.details

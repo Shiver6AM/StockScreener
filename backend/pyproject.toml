@@ -8,6 +8,7 @@ dependencies = [
     "argon2-cffi>=23.1",
     "arq>=0.26",
     "asyncpg>=0.30",
+    "defusedxml>=0.7.1",
     "email-validator>=2.2",
     "exchange-calendars>=4.13.4",
     "fastapi>=0.115",
@@ -38,6 +39,7 @@ dev = [
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
     "ruff>=0.8",
+    "types-defusedxml>=0.7.0.20260504",
     "types-psutil>=6.1",
 ]
 

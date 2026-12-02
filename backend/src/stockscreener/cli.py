@@ -112,6 +112,18 @@ def data_fx() -> None:
     _run_job("daily_fx")
 
 
+@data_app.command("sec")
+def data_sec() -> None:
+    """Fetch new SEC filings (fundamentals, insider trades, earnings releases)."""
+    _run_job("sec_daily")
+
+
+@data_app.command("yahoo-fundamentals")
+def data_yahoo_fundamentals() -> None:
+    """Refresh earnings dates/surprises and Yahoo statements (TSX-only companies)."""
+    _run_job("yahoo_fundamentals")
+
+
 @data_app.command("signals")
 def data_signals() -> None:
     """Recompute technical signals for tracked securities."""

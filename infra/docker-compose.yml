@@ -21,6 +21,7 @@ x-backend: &backend
     DISCORD_ADMIN_WEBHOOK_URL: ${DISCORD_ADMIN_WEBHOOK_URL:-}
     TIINGO_API_KEY: ${TIINGO_API_KEY:-}
     PRICE_HISTORY_YEARS: ${PRICE_HISTORY_YEARS:-10}
+    SEC_USER_AGENT: ${SEC_USER_AGENT:-}
   depends_on:
     db:
       condition: service_healthy

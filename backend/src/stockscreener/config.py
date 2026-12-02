@@ -35,6 +35,12 @@ class Settings(BaseSettings):
     price_history_years: int = Field(default=10, ge=1, le=30)
     signal_history_days: int = Field(default=400, ge=30)  # continuous signals kept (calendar)
 
+    # SEC EDGAR (fundamentals, insider trades). The SEC requires a contact in the
+    # User-Agent, e.g. "StockScreener you@example.com". Blank = SEC data disabled.
+    sec_user_agent: str = ""
+    sec_requests_per_second: float = Field(default=7.0, gt=0, le=10)  # SEC limit is 10
+    insider_history_days: int = Field(default=365, ge=30)
+
 
 @lru_cache
 def get_settings() -> Settings:

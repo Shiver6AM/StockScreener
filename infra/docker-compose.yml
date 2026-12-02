@@ -1,0 +1,105 @@
+# StockScreener stack. Run from the repo root:
+#   cp .env.example .env   # then edit it
+#   docker compose -f infra/docker-compose.yml --env-file .env up -d --build
+#
+# Ports bind to BIND_ADDRESS (default 127.0.0.1 = this machine only). On the Oracle
+# server, set BIND_ADDRESS to the server's Tailscale IP so only your tailnet can connect.
+
+name: stockscreener
+
+x-backend: &backend
+  build:
+    context: ..
+    dockerfile: infra/docker/backend.Dockerfile
+  image: stockscreener-backend:latest
+  restart: unless-stopped
+  environment:
+    APP_ENV: ${APP_ENV:-prod}
+    LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-stockscreener}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-stockscreener}
+    REDIS_URL: redis://redis:6379/0
+    DISCORD_ADMIN_WEBHOOK_URL: ${DISCORD_ADMIN_WEBHOOK_URL:-}
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+
+services:
+  db:
+    image: timescale/timescaledb-ha:pg16  # includes TimescaleDB + pgvector; multi-arch
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-stockscreener}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-stockscreener}
+    command: >
+      postgres
+      -c shared_buffers=${PG_SHARED_BUFFERS:-1GB}
+      -c effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:-3GB}
+      -c work_mem=32MB
+      -c maintenance_work_mem=256MB
+    shm_size: ${PG_SHM_SIZE:-2g}
+    volumes:
+      - pgdata:/home/postgres/pgdata
+      - ../backups:/backups
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "512mb"]
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *backend
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    command: ["arq", "stockscreener.workers.settings.WorkerSettings"]
+
+  ui:
+    build:
+      context: ..
+      dockerfile: infra/docker/ui.Dockerfile
+    image: stockscreener-ui:latest
+    restart: unless-stopped
+    environment:
+      API_BASE_URL: http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${UI_PORT:-8501}:8501"
+
+volumes:
+  pgdata:
+  redisdata:

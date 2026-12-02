@@ -6,16 +6,18 @@
 
 **Goal:** an empty but running stack, locally and on Oracle.
 
-- [ ] Repo scaffolding per `ARCHITECTURE.md` §5; `uv` project; ruff, mypy, pytest, pre-commit
-- [ ] `config.py` (pydantic-settings) + `.env.example`
-- [ ] Docker Compose: Postgres (TimescaleDB + pgvector), Redis, api, worker, ui. Multi-arch images (amd64 + arm64).
-- [ ] Alembic setup + first migration: `users`, `securities`, `universe_lists`, `universe_members`
-- [ ] FastAPI skeleton: health endpoint, login/logout, admin command to create a user
-- [ ] Streamlit skeleton: login page + empty dashboard calling the API
-- [ ] ARQ worker + cron skeleton with a heartbeat job
-- [ ] `resource_monitor` job (CPU/memory use history; warns before Oracle's idle thresholds)
-- [ ] GitHub Actions CI: lint, type-check, tests
-- [ ] `infra/oracle/README.md`: step-by-step guide for me to create the account (Toronto region, free account type), provision the A1 VM (with retry tips for capacity errors), install Docker + Tailscale, deploy, configure backups
+- [x] Repo scaffolding per `ARCHITECTURE.md` §5; `uv` project; ruff, mypy, pytest, pre-commit
+- [x] `config.py` (pydantic-settings) + `.env.example`
+- [x] Docker Compose: Postgres (TimescaleDB + pgvector), Redis, api, worker, ui. Multi-arch images (amd64 + arm64).
+- [x] Alembic setup + first migration: `users`, `securities`, `universe_lists`, `universe_members`
+- [x] FastAPI skeleton: health endpoint, login/logout, admin command to create a user
+- [x] Streamlit skeleton: login page + empty dashboard calling the API
+- [x] ARQ worker + cron skeleton with a heartbeat job
+- [x] `resource_monitor` job (CPU/memory use history; warns before Oracle's idle thresholds)
+- [x] GitHub Actions CI: lint, type-check, tests
+- [x] `infra/oracle/README.md`: step-by-step guide for me to create the account (Toronto region, free account type), provision the A1 VM (with retry tips for capacity errors), install Docker + Tailscale, deploy, configure backups
+
+**Status:** built and verified locally (full stack in Docker, browser login, 23 tests). Remaining: owner deploys to Oracle by following `infra/oracle/README.md`.
 
 **Done when:** `docker compose up` runs locally, I can log in, CI is green, and the same stack runs on the Oracle VM over Tailscale.
 

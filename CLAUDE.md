@@ -6,23 +6,43 @@ Personal stock research tool: news/social sentiment + technical + fundamental an
 
 ## Status
 
-Pre-code. Architecture and plan are drafts awaiting the owner's approval. **Don't start a phase until the owner approves it.**
+Phase 0 (foundations) is built: stack, auth, migrations, worker, CI, Oracle guide. The owner still has to deploy it to Oracle. **Don't start a phase until the owner approves it.**
 
 ## Stack
 
 Python 3.12 (uv), FastAPI, SQLAlchemy 2 + Alembic, Pydantic v2, Polars, TA-Lib/pandas-ta, FinBERT (PyTorch CPU), ARQ + Redis, PostgreSQL 16 + TimescaleDB + pgvector, Streamlit (MVP UI, talks only to the API), Docker Compose. Deployed on Oracle Cloud Always Free (**ARM64**), private access via Tailscale.
 
-## Commands (planned; update once scaffolded)
+## Commands
 
 ```bash
-docker compose -f infra/docker-compose.yml up -d     # full stack
-cd backend && uv sync                                 # install deps
-uv run pytest                                         # all tests
-uv run pytest tests/lookahead                         # look-ahead-bias suite (must pass)
-uv run ruff check . && uv run ruff format --check .   # lint/format
-uv run mypy src                                       # types
-uv run alembic upgrade head                           # migrations
+# Full stack (from repo root; needs .env, copied from .env.example)
+docker compose -f infra/docker-compose.yml --env-file .env up -d --build
+docker compose -f infra/docker-compose.yml --env-file .env exec api stockscreener create-user --admin
+
+# Backend (from backend/)
+uv sync
+uv run ruff check . && uv run ruff format --check .
+uv run mypy                                   # strict, src/ only
+uv run pytest                                 # unit; integration tests skip without a DB
+TEST_DATABASE_URL=postgresql+asyncpg://stockscreener:test@localhost:5433/stockscreener_test \
+TEST_REDIS_URL=redis://localhost:6380/0 uv run pytest   # + integration (DB is WIPED; URL must contain "test")
+uv run alembic upgrade head                   # migrations (uses DATABASE_URL)
+uv run alembic revision -m "..."              # new migration; then edit by hand, keep models in sync
+uv run stockscreener --help                   # admin CLI (create-user, list-users, db-check)
+
+# UI (from ui/)
+uv sync && uv run streamlit run streamlit/app.py   # needs API_BASE_URL (default http://localhost:8000)
 ```
+
+A throwaway test DB: `docker run -d -p 5433:5432 -e POSTGRES_USER=stockscreener -e POSTGRES_PASSWORD=test -e POSTGRES_DB=stockscreener_test timescale/timescaledb-ha:pg16`.
+The look-ahead-bias suite (`tests/lookahead`) arrives with scoring (Phase 4) and must always pass.
+
+## Layout notes
+
+- `backend/src/stockscreener/`: `config.py` (settings), `auth.py` (users/sessions), `resources.py` (Oracle idle guard), `db/` (models, session), `api/` (FastAPI), `workers/` (ARQ jobs + cron), `cli.py`.
+- `backend/migrations/`: hand-written Alembic migrations. `tests/integration/test_system.py` runs `alembic check`, so models and migrations must match.
+- Auth: opaque bearer tokens, stored as SHA-256 hashes in `user_sessions` (see `docs/decisions/0001-auth-bearer-sessions.md`).
+- `infra/`: Compose stack, Dockerfiles (multi-arch), `oracle/` deploy guide and scripts.
 
 ## Non-negotiable rules
 

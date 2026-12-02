@@ -1,0 +1,32 @@
+# Install once: cd backend && uv run pre-commit install
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-yaml
+      - id: check-toml
+      - id: check-added-large-files
+      - id: detect-private-key
+
+  - repo: local
+    hooks:
+      - id: backend-ruff
+        name: backend ruff (lint + format)
+        entry: bash -c 'cd backend && uv run ruff check --fix . && uv run ruff format .'
+        language: system
+        pass_filenames: false
+        files: ^backend/
+      - id: backend-mypy
+        name: backend mypy
+        entry: bash -c 'cd backend && uv run mypy'
+        language: system
+        pass_filenames: false
+        files: ^backend/src/
+      - id: ui-ruff
+        name: ui ruff (lint + format)
+        entry: bash -c 'cd ui && uv run ruff check --fix . && uv run ruff format .'
+        language: system
+        pass_filenames: false
+        files: ^ui/

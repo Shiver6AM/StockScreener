@@ -9,3 +9,8 @@ node_modules/
 dist/
 build/
 .DS_Store
+backups/
+*.sql.gz
+.ruff_cache/
+.mypy_cache/
+.pytest_cache/

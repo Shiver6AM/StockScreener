@@ -215,3 +215,48 @@ def test_newey_west_corrects_for_overlapping_samples() -> None:
     naive = float(over.mean() / over.std(ddof=1) * np.sqrt(over.size))
     nw = newey_west_t(over, overlap_lags(4, 1))
     assert nw is not None and 1.6 < naive / nw < 2.4
+
+
+def test_a_missing_price_does_not_poison_the_equal_weight_series() -> None:
+    import math
+
+    from stockscreener.backtest.simulate import SimSecurity, simulate
+    from tests.backtest_helpers import World, prepare_benchmark
+
+    w = world()
+    us = World(inputs=w.inputs[:2], benchmarks=w.benchmarks, fx=w.fx)
+    prepared = prepare_all(us, swing_default())
+    k = prepared[0].prices.index[prepared[0].scores.dates[100]]
+    prepared[0].prices.close[k] = float("nan")  # a bad bar mid-test
+    sims = [SimSecurity(p.ref, p.ref.symbol, p.prices, p.scores, None) for p in prepared]
+    bench = {m: prepare_benchmark(b) for m, b in us.benchmarks.items()}
+    res = simulate(
+        sims, bench, FxTable(us.fx), StrategyConfig(min_confidence=0), BT_START, BT_END, "USD"
+    )
+    assert all(p.benchmark_ew is not None and math.isfinite(p.benchmark_ew) for p in res.equity)
+
+
+def test_results_are_made_json_safe_for_postgres() -> None:
+    from stockscreener.backtest.service import json_safe
+
+    got = json_safe({"a": [1.0, float("nan"), {"b": float("inf")}], "c": ("x", 2)})
+    assert got == {"a": [1.0, None, {"b": None}], "c": ["x", 2]}
+    json.dumps(got, allow_nan=False)
+
+
+def test_price_series_skips_bars_without_a_usable_close() -> None:
+    import math
+
+    import polars as pl
+
+    from stockscreener.markets import Market
+
+    bars = synthetic_bars(Market.US, date(2024, 1, 2), date(2024, 1, 16))
+    n = bars.height
+    bad_day = bars.get_column("date")[4]
+    bars = bars.with_columns(
+        pl.when(pl.col("date") == bad_day).then(None).otherwise(pl.col("close")).alias("close")
+    )
+    ps = price_series(bars)
+    assert bad_day not in ps.index and len(ps.dates) == n - 1
+    assert all(math.isfinite(x) for x in [*ps.open, *ps.high, *ps.low, *ps.close])

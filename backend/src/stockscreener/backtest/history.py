@@ -82,12 +82,22 @@ def price_series(bars: pl.DataFrame) -> PriceSeries:
     if bars.is_empty():
         e = np.zeros(0)
         return PriceSeries([], e, e, e, e, {})
-    df = with_adjusted_close(bars.sort("date")).with_columns(
-        pl.when(pl.col("close") > 0)
-        .then(pl.col("adj_close") / pl.col("close"))
-        .otherwise(1.0)
-        .alias("_f")
+    df = (
+        with_adjusted_close(bars.sort("date"))
+        # a bar without a usable close is treated like a day with no trading (halt)
+        .filter(
+            pl.col("close").is_not_null()
+            & pl.col("close").is_finite()
+            & (pl.col("close") > 0)
+            & pl.col("adj_close").is_not_null()
+            & pl.col("adj_close").is_finite()
+            & (pl.col("adj_close") > 0)
+        )
+        .with_columns((pl.col("adj_close") / pl.col("close")).alias("_f"))
     )
+    if df.is_empty():
+        e = np.zeros(0)
+        return PriceSeries([], e, e, e, e, {})
     dates = df.get_column("date").to_list()
     f = df.get_column("_f").to_numpy()
 

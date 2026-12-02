@@ -8,6 +8,7 @@ currency; a stock in another currency is converted with the Bank of Canada rate 
 before that moment (the previous business day's), plus an optional conversion fee.
 """
 
+import math
 from bisect import bisect_right
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -175,11 +176,13 @@ def _ew_return(
         if i is None or i == 0:
             continue
         p0, p1 = float(s.prices.close[i - 1]), float(s.prices.close[i])
-        if p0 <= 0 or p1 <= 0:
-            continue
+        if not (math.isfinite(p0) and math.isfinite(p1)) or p0 <= 0 or p1 <= 0:
+            continue  # a missing price must not poison the whole series
         ccy, m = s.ref.currency, s.ref.market
         f0, f1 = rate(ccy, s.prices.dates[i - 1], m), rate(ccy, d, m)
-        rets.append(p1 * f1 / (p0 * f0) - 1)
+        r = p1 * f1 / (p0 * f0) - 1
+        if math.isfinite(r):
+            rets.append(r)
     return float(sum(rets) / len(rets)) if rets else 0.0
 
 

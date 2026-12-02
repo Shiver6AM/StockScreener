@@ -349,14 +349,22 @@ def _new_run(opts: dict[str, Any]) -> None:
 
 
 @st.fragment(run_every=4)
-def _progress(run_id: int, view: str) -> None:
+def _progress(run_id: int, view: str, show_when_done: bool = False) -> None:
+    """Live progress of a run. With `show_when_done` (on the run's own results view) the page
+    reloads by itself when it finishes; elsewhere a button leads to the results."""
     try:
         run = client().backtest(run_id)
     except ApiError:
         return
+    seen = f"bt_seen_{run_id}"
     if run["status"] in ("queued", "running"):
+        st.session_state[seen] = True
         st.progress(run["progress"] or 0.0, text=f"{run['name']}: {run['stage'] or 'waiting'}")
-    elif run["status"] == "failed":
+        return
+    if show_when_done and st.session_state.pop(seen, False):
+        # a fragment only redraws itself; showing the results needs the whole page
+        st.rerun(scope="app")
+    if run["status"] == "failed":
         st.error(f"{run['name']} failed: {run['error']}")
     else:
         st.success(f"{run['name']} is done.")
@@ -398,7 +406,7 @@ def _pick_run(mode: str, key: str) -> dict[str, Any] | None:
 def _status_box(run: dict[str, Any]) -> bool:
     """True when the run is finished and has results."""
     if run["status"] in ("queued", "running"):
-        _progress(run["id"], st.session_state.get("bt_view", "Results"))
+        _progress(run["id"], st.session_state.get("bt_view", "Results"), show_when_done=True)
         return False
     if run["status"] == "failed":
         st.error(run["error"] or "This run failed.")

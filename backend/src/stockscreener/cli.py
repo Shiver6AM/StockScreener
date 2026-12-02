@@ -74,5 +74,49 @@ def db_check() -> None:
         raise typer.Exit(1)
 
 
+data_app = typer.Typer(help="Run data jobs now (normally scheduled in the worker).")
+app.add_typer(data_app, name="data")
+
+
+def _run_job(name: str, *args: int) -> None:
+    import json
+
+    from stockscreener.workers import jobs
+
+    fn = getattr(jobs, name)
+    result = asyncio.run(fn({}, *args))
+    typer.echo(json.dumps(result, indent=2, default=str))
+
+
+@data_app.command("bootstrap")
+def data_bootstrap() -> None:
+    """Load stock lists, FX and price history if the database is empty."""
+    _run_job("bootstrap")
+
+
+@data_app.command("universes")
+def data_universes() -> None:
+    """Refresh S&P 500 and S&P/TSX 60 membership."""
+    _run_job("sync_universes")
+
+
+@data_app.command("prices")
+def data_prices() -> None:
+    """Fetch new daily prices for tracked securities, then recompute signals."""
+    _run_job("daily_prices")
+
+
+@data_app.command("fx")
+def data_fx() -> None:
+    """Fetch USD/CAD rates from the Bank of Canada."""
+    _run_job("daily_fx")
+
+
+@data_app.command("signals")
+def data_signals() -> None:
+    """Recompute technical signals for tracked securities."""
+    _run_job("signals_all")
+
+
 if __name__ == "__main__":
     app()

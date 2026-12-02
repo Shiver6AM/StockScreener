@@ -53,3 +53,51 @@ class ApiClient:
     def resources(self) -> dict[str, Any]:
         result: dict[str, Any] = self._request("GET", "/system/resources")
         return result
+
+    def data_status(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/system/data")
+        return result
+
+    # --- watchlists ---
+    def watchlists(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", "/watchlists")
+        return result
+
+    def create_watchlist(self, name: str) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/watchlists", json={"name": name})
+        return result
+
+    def delete_watchlist(self, watchlist_id: int) -> None:
+        self._request("DELETE", f"/watchlists/{watchlist_id}")
+
+    def watchlist(self, watchlist_id: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", f"/watchlists/{watchlist_id}")
+        return result
+
+    def add_to_watchlist(self, watchlist_id: int, symbol: str) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "POST", f"/watchlists/{watchlist_id}/items", json={"symbol": symbol}
+        )
+        return result
+
+    def remove_from_watchlist(self, watchlist_id: int, security_id: int) -> None:
+        self._request("DELETE", f"/watchlists/{watchlist_id}/items/{security_id}")
+
+    # --- securities ---
+    def search(self, q: str) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", "/securities/search", params={"q": q})
+        return result
+
+    def security(self, symbol: str) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", f"/securities/{symbol}")
+        return result
+
+    def chart(self, symbol: str, days: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "GET", f"/securities/{symbol}/chart", params={"days": days}
+        )
+        return result
+
+    def signals(self, symbol: str) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", f"/securities/{symbol}/signals")
+        return result

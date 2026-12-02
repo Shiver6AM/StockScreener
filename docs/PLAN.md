@@ -25,17 +25,19 @@
 
 **Goal:** see technical signals on real US and TSX stocks.
 
-- [ ] Securities master: load S&P 500 and S&P/TSX 60 membership (with change history where available); exchange, currency and sector
-- [ ] Exchange calendars (NYSE, TSX); timezone handling (store UTC)
-- [ ] `PriceProvider` adapters: Tiingo (US), yfinance (US + `.TO`), Alpha Vantage fallback. Caching, rate limits, quota tracking.
-- [ ] `ingest_prices` job: 10-year backfill + daily incremental; split/dividend adjustment; data-quality checks (gaps, spikes)
-- [ ] `FxProvider`: Bank of Canada USD/CAD daily
-- [ ] Indicator library (trend, momentum, volatility, volume, relative strength vs. SPY / XIU)
-- [ ] Candlestick patterns (TA-Lib) + first chart patterns (support/resistance breakouts, golden/death cross, 52-week highs/lows, gaps, volume spikes)
-- [ ] `signals` hypertable; signals normalized to a common scale
-- [ ] Per-user watchlists (API + UI; any ticker can be added)
-- [ ] UI: watchlist table, stock page with candlestick chart, indicator overlays and pattern markers
-- [ ] Data freshness / job status page
+- [x] Securities master: load S&P 500 and S&P/TSX 60 membership (with change history where available); exchange, currency and sector
+- [x] Exchange calendars (NYSE, TSX); timezone handling (store UTC)
+- [x] `PriceProvider` adapters: Tiingo (US, optional key), yfinance (US + `.TO`) with fallback routing, rate limits, retries and usage tracking. *Alpha Vantage deliberately not implemented (ADR 0002).*
+- [x] `ingest_prices` job: 10-year backfill + daily incremental; split/dividend adjustment; data-quality checks (gaps, spikes)
+- [x] `FxProvider`: Bank of Canada USD/CAD daily
+- [x] Indicator library (trend, momentum, volatility, volume, relative strength vs. SPY / XIU)
+- [x] Candlestick patterns (TA-Lib) + first chart patterns (support/resistance breakouts, golden/death cross, 52-week highs/lows, gaps, volume spikes)
+- [x] `signals` hypertable; signals normalized to a common scale
+- [x] Per-user watchlists (API + UI; any ticker can be added)
+- [x] UI: watchlist table, stock page with candlestick chart, indicator overlays and pattern markers
+- [x] Data freshness / job status page
+
+**Status:** built and verified against live data (Wikipedia, Yahoo, Bank of Canada): 564 securities loaded, watchlists, charts, signals and status page working; 71 backend tests. S&P 500 membership history before the first sync is incomplete (Wikipedia no longer lists removed members).
 
 **Done when:** I add `AAPL` and `RY.TO` to my watchlist and see charts, indicators and detected patterns, refreshed automatically each evening.
 

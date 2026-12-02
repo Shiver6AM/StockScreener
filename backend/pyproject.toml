@@ -9,15 +9,22 @@ dependencies = [
     "arq>=0.26",
     "asyncpg>=0.30",
     "email-validator>=2.2",
+    "exchange-calendars>=4.13.4",
     "fastapi>=0.115",
     "httpx>=0.28",
+    "lxml>=6.2.1",
+    "numpy>=2.5.5",
+    "pandas>=3.1.2",
+    "polars>=2.2.0",
     "psutil>=6.1",
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "redis>=5.2",
     "sqlalchemy[asyncio]>=2.0.36",
+    "ta-lib>=0.8.3.post1",
     "typer>=0.15",
     "uvicorn[standard]>=0.32",
+    "yfinance>=1.8.0",
 ]
 
 [project.scripts]
@@ -26,6 +33,7 @@ stockscreener = "stockscreener.cli:app"
 [dependency-groups]
 dev = [
     "mypy>=1.13",
+    "pandas-stubs>=3.1.0.261029",
     "pre-commit>=4.0",
     "pytest>=8.3",
     "pytest-asyncio>=0.24",
@@ -59,7 +67,7 @@ plugins = ["pydantic.mypy"]
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["arq.*"]
+module = ["arq.*", "exchange_calendars.*", "yfinance.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

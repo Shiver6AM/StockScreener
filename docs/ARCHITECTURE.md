@@ -56,8 +56,9 @@ All services run under **Docker Compose** on one server. The dashboard is **not 
 
 **Things to know:**
 - **ARM64:** every Docker image and Python wheel must support `linux/arm64`. PyTorch CPU, TA-Lib, TimescaleDB and pgvector all do, but check each new dependency.
-- **Account type:** the owner has decided to **stay on the free account type** (no Pay-As-You-Go upgrade), so the system must not look idle (next point).
-- **Idle reclamation:** Oracle's documented rule treats an Always Free VM as idle when, over 7 days, 95th-percentile CPU, network use **and** (for A1 shapes) memory use are all under ~20% (verify the current wording). Daily jobs alone produce short CPU bursts, so the stack is designed to **stay above the memory threshold**: Postgres `shared_buffers`/cache sized to the VM, FinBERT and embedding models kept resident in the worker, and Redis. A `resource_monitor` job records CPU and memory use. It sends a Discord alert if the 7-day memory or CPU levels approach the idle thresholds.
+- **Account type:** **Pay-As-You-Go** (upgraded 2026-12-02). Usage within Always Free limits is free. A **quota policy** (`infra/oracle/README.md` §1a) blocks anything beyond the free Arm server (4 OCPU / 24 GB) and 200 GB of storage, and a $1 budget alert emails on any spend. Upgraded accounts get Arm capacity more easily and are **not subject to idle reclamation**.
+- **Idle reclamation (free accounts only):** Oracle treats an Always Free VM as idle when, over 7 days, 95th-percentile CPU, network **and** (A1) memory use are all under ~20%. No longer applies to us, but the `resource_monitor` job and status page still record utilization (useful for sizing).
+- **Capacity:** "Out of host capacity" only happens when creating, starting a stopped, or resizing an Arm VM. Never *Stop* the server (use Reboot). `infra/oracle/retry-create.sh` retries creation from Cloud Shell. The first server may start at 1 OCPU / 6 GB and be resized later; the Phase 1 workload fits (incremental nightly signal run ≈ 40 s, < 250 MB RAM).
 - **If an instance is stopped anyway:** nightly backups to Object Storage plus an infrastructure-as-code rebuild script (`infra/oracle/`) let the stack be restored on a new VM, or any other server, within an hour.
 - **Region:** **Toronto** (ca-toronto-1). The home region can't be changed later. Free accounts sometimes get "out of host capacity" errors when creating A1 VMs. Retry over a few days, or start with a smaller shape (e.g., 2 OCPU / 12 GB) and resize later.
 - **Local development:** the same Docker Compose stack runs on a laptop, so Oracle is only needed for always-on use.
@@ -237,6 +238,10 @@ Python 3.12 · uv · FastAPI · SQLAlchemy 2 + Alembic · Pydantic v2 · Polars 
 - Passwords hashed with argon2. Sessions use secure cookies.
 - Broker credentials (later) are encrypted at rest. Every order passes through the risk-limit layer.
 
+## 7a. Phase 1 implementation notes
+
+See `docs/decisions/0002-market-data-phase1.md` for the market-data decisions (Yahoo/Tiingo, no Alpha Vantage, Wikipedia membership limits, `securities.market`, signal conventions). Measured on real data: first load of 564 securities × 10 years ≈ 11 minutes (prices 5.5 min, signals 6 min), ~1.4 M price rows, ~2.6 M signal rows, ~800 MB database. Nightly runs are incremental.
+
 ## 8. Known risks and mitigations
 
 | Risk | Mitigation |
@@ -245,6 +250,6 @@ Python 3.12 · uv · FastAPI · SQLAlchemy 2 + Alembic · Pydantic v2 · Polars 
 | Thin free news history limits news backtests | Archive from day one. The UI shows data coverage. |
 | Weak free fundamentals for non-interlisted TSX companies | Coverage and confidence shown in the UI. The adapter allows a paid source later. |
 | Survivorship bias (no delisted data) | Point-in-time index membership where available. Warnings in the UI. |
-| Oracle reclaims an idle VM or runs out of A1 capacity | Keep memory use above the idle threshold, monitor utilization with alerts, nightly backups to Object Storage, a scripted rebuild. The same Compose stack can move to any other server. |
+| Oracle runs out of A1 capacity (create/resize) | Pay-As-You-Go account (better capacity), retry script, never stop the VM. Nightly backups to Object Storage and a scripted rebuild; the same Compose stack can move to any other server. |
 | Overfitting when tuning weights | Walk-forward analysis, out-of-sample splits, warnings on suspiciously good results. |
 | Data source terms of service | Official APIs first, respect rate limits, no paywall bypassing, personal use only. |

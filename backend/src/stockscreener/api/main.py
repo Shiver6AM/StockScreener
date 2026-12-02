@@ -3,7 +3,7 @@ import logging
 from fastapi import FastAPI
 
 from stockscreener import DISCLAIMER, __version__
-from stockscreener.api.routers import auth, health
+from stockscreener.api.routers import auth, health, securities, system, watchlists
 from stockscreener.config import get_settings
 
 
@@ -16,6 +16,9 @@ def create_app() -> FastAPI:
     )
     app.include_router(health.router)
     app.include_router(auth.router)
+    app.include_router(securities.router)
+    app.include_router(watchlists.router)
+    app.include_router(system.router)
 
     @app.get("/", include_in_schema=False)
     async def root() -> dict[str, str]:

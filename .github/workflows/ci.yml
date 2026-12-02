@@ -63,6 +63,8 @@ jobs:
       - run: uv sync --frozen
       - name: Lint
         run: uv run ruff check . && uv run ruff format --check .
+      - name: Tests
+        run: uv run pytest -q
 
   docker:
     # Proves both images build for the Oracle server's ARM64 CPU as well as amd64.

@@ -2,16 +2,14 @@
 
 import contextlib
 
+from common import DISCLAIMER, call, client
+from page_stock import stock_page
+from page_watchlist import home_page, watchlist_page
+
 import streamlit as st
 from api_client import ApiClient, ApiError
 
-DISCLAIMER = "Personal research tool, not investment advice."
-
 st.set_page_config(page_title="StockScreener", page_icon="📈", layout="wide")
-
-
-def client() -> ApiClient:
-    return ApiClient(st.session_state.get("token"))
 
 
 def logout() -> None:
@@ -40,29 +38,12 @@ def login_page() -> None:
         st.rerun()
 
 
-def dashboard_page() -> None:
-    user = st.session_state["user"]
-    st.title(f"Welcome, {user['display_name']}")
-    st.info(
-        "Phase 0: the foundations are running. Watchlists, charts and signals arrive in "
-        "Phase 1 (prices and technicals)."
-    )
-    cols = st.columns(3)
-    cols[0].metric("Watchlist", "—", help="Coming in Phase 1")
-    cols[1].metric("Signals today", "—", help="Coming in Phase 1")
-    cols[2].metric("Alerts", "—", help="Coming in Phase 7")
-
-
 def status_page() -> None:
     st.title("System status")
-    try:
-        health = client().health()
-        res = client().resources()
-    except ApiError as exc:
-        if exc.status == 401:
-            st.session_state.clear()
-            st.rerun()
-        st.error(exc.detail)
+    health = call(lambda c: c.health())
+    res = call(lambda c: c.resources())
+    data = call(lambda c: c.data_status())
+    if not (health and res and data):
         return
 
     ok = health["status"] == "ok"
@@ -76,10 +57,59 @@ def status_page() -> None:
         help=f"Last heartbeat: {health['worker_last_heartbeat'] or 'never'}",
     )
 
+    st.subheader("Market data")
+    st.dataframe(
+        [
+            {
+                "Market": m["market"],
+                "Tracked": m["tracked"],
+                "With data": m["with_data"],
+                "Up to date": m["up_to_date"],
+                "Latest bar": m["latest_bar"] or "—",
+                "Expected": m["expected_latest"],
+            }
+            for m in data["markets"]
+        ],
+        hide_index=True,
+        use_container_width=True,
+    )
+    st.caption(
+        f"USD/CAD (Bank of Canada) latest: {data['fx_latest'] or '—'} · "
+        f"Securities in database: {data['securities_total']}. Prices update weekdays at "
+        "18:15 Toronto time; stock lists refresh Sundays."
+    )
+
+    st.subheader("Background jobs (latest run of each)")
+    if data["jobs"]:
+        icons = {"ok": "✅", "partial": "⚠️", "failed": "❌", "running": "⏳"}
+        st.dataframe(
+            [
+                {
+                    "Job": j["job"],
+                    "Status": f"{icons.get(j['status'], '')} {j['status']}",
+                    "Started (UTC)": j["started_at"][:16].replace("T", " "),
+                    "Warnings": j["warnings"],
+                }
+                for j in data["jobs"]
+            ],
+            hide_index=True,
+            use_container_width=True,
+        )
+        with st.expander("Job details"):
+            for j in data["jobs"]:
+                st.write(f"**{j['job']}**")
+                st.json(j["details"], expanded=False)
+    else:
+        st.write("No jobs have run yet. The first data load starts when the worker starts.")
+
+    if data["provider_usage"]:
+        st.subheader("Data provider requests (last 7 days)")
+        st.dataframe(data["provider_usage"], hide_index=True, use_container_width=True)
+
     st.subheader("Server utilization (last 7 days)")
     st.caption(
         "Oracle may reclaim an Always Free server if CPU, network and memory all stay under "
-        "about 20% for a week. Steady memory use keeps this one active."
+        "about 20% for a week (not applicable to Pay-As-You-Go accounts)."
     )
     if res["samples"] == 0:
         st.write("No samples yet. The worker records one every 5 minutes.")
@@ -91,7 +121,7 @@ def status_page() -> None:
         if not res["enough_data"]:
             st.info("Collecting data: a verdict needs about a day of samples.")
         elif res["at_risk"]:
-            st.error("At risk: CPU and memory are both close to Oracle's idle threshold.")
+            st.warning("CPU and memory are both close to Oracle's idle threshold.")
         else:
             st.success("Not at risk of looking idle.")
     st.caption(f"Version {health['version']}")
@@ -100,14 +130,15 @@ def status_page() -> None:
 if "token" not in st.session_state:
     login_page()
 else:
+    pages = {
+        "home": st.Page(home_page, title="Home", icon="🏠", default=True),
+        "watchlist": st.Page(watchlist_page, title="Watchlist", icon="⭐", url_path="watchlist"),
+        "stock": st.Page(stock_page, title="Stock", icon="📈", url_path="stock"),
+        "status": st.Page(status_page, title="System status", icon="🩺", url_path="status"),
+    }
+    st.session_state["pages"] = pages
     with st.sidebar:
         st.write(f"Signed in as **{st.session_state['user']['email']}**")
         st.button("Log out", on_click=logout)
         st.caption(DISCLAIMER)
-    nav = st.navigation(
-        [
-            st.Page(dashboard_page, title="Dashboard", icon="📊", default=True),
-            st.Page(status_page, title="System status", icon="🩺"),
-        ]
-    )
-    nav.run()
+    st.navigation(list(pages.values())).run()

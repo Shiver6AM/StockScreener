@@ -19,6 +19,8 @@ x-backend: &backend
     DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-stockscreener}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-stockscreener}
     REDIS_URL: redis://redis:6379/0
     DISCORD_ADMIN_WEBHOOK_URL: ${DISCORD_ADMIN_WEBHOOK_URL:-}
+    TIINGO_API_KEY: ${TIINGO_API_KEY:-}
+    PRICE_HISTORY_YEARS: ${PRICE_HISTORY_YEARS:-10}
   depends_on:
     db:
       condition: service_healthy

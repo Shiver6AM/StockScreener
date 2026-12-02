@@ -30,6 +30,11 @@ class Settings(BaseSettings):
     # Optional: Discord webhook for admin/system warnings (blank = disabled)
     discord_admin_webhook_url: SecretStr | None = None
 
+    # Market data
+    tiingo_api_key: SecretStr | None = None  # optional; US prices via Tiingo when set
+    price_history_years: int = Field(default=10, ge=1, le=30)
+    signal_history_days: int = Field(default=400, ge=30)  # continuous signals kept (calendar)
+
 
 @lru_cache
 def get_settings() -> Settings:

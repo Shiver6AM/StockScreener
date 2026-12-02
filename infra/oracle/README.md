@@ -2,7 +2,7 @@
 
 This guide takes you from no account to the dashboard on your phone. Allow about 1–2 hours. You'll need a computer with a terminal for the SSH steps (macOS Terminal, Windows Terminal/PowerShell or Linux).
 
-> Decisions this follows: **Toronto** home region, **free account type** (no Pay-As-You-Go upgrade), private access only through **Tailscale**. See `docs/ARCHITECTURE.md` §3.
+> Decisions this follows: **Toronto** home region, **Pay-As-You-Go account** protected by a **quota policy** and a **$1 budget alert** (so only Always Free resources can be created), private access only through **Tailscale**. See `docs/ARCHITECTURE.md` §3.
 
 ---
 
@@ -10,8 +10,29 @@ This guide takes you from no account to the dashboard on your phone. Allow about
 
 1. Go to **oracle.com/cloud/free** and choose **Start for free**.
 2. Choose **Canada Southeast (Toronto)** as the **home region**. *This can't be changed later.*
-3. Oracle asks for a credit card for identity verification. The free account type isn't charged as long as you only use resources marked **Always Free**.
-4. Don't click **Upgrade to Pay As You Go**. (We decided to stay on the free account type.)
+3. Oracle asks for a credit card for identity verification.
+
+### 1a. Protect against charges, then upgrade to Pay-As-You-Go
+
+Upgraded accounts get Arm capacity far more easily and aren't subject to idle reclamation. Usage within the Always Free limits stays free. Set up these two protections **before** upgrading:
+
+**Budget alert:** **☰ → Billing & Cost Management → Budgets → Create budget**. Name it `zero-spend`, target the root compartment, monthly amount **$1**. Add an alert rule: *Actual spend*, *Absolute*, threshold **0.01**, with your email address.
+
+**Quota policy** (blocks anything beyond the free Arm server and free storage): **☰ → Governance & Administration → Quota policies → Create quota policy**, named `always-free-only`, in the root compartment, with these statements:
+
+```
+zero compute-core quotas in tenancy
+set compute-core quota standard-a1-core-regional-count to 4 in tenancy
+set compute-core quota standard-a1-core-count to 4 in tenancy
+zero compute-memory quotas in tenancy
+set compute-memory quota standard-a1-memory-regional-count to 24 in tenancy
+set compute-memory quota standard-a1-memory-count to 24 in tenancy
+set block-storage quota total-storage-gb to 200 in tenancy
+```
+
+(Arm servers are limited both per availability domain and region-wide. Both pairs of lines are needed, or server creation fails with `QuotaExceeded`.)
+
+**Upgrade:** **☰ → Billing & Cost Management → Upgrade and Manage Payment → Pay As You Go**. Confirmation can take from minutes to a day.
 
 ## 2. Create an SSH key (on your computer)
 
@@ -28,17 +49,24 @@ In the Oracle console: **☰ → Compute → Instances → Create instance**.
 |---|---|
 | Name | `stockscreener` |
 | Image | **Canonical Ubuntu 24.04** (the aarch64 / ARM build; it's chosen automatically for Ampere) |
-| Shape | **Change shape → Ampere → VM.Standard.A1.Flex**, **4 OCPUs, 24 GB memory** |
-| Networking | Create a new virtual cloud network (defaults are fine). **Assign a public IPv4 address: yes** (needed for SSH) |
+| Shape | **Change shape → Ampere → VM.Standard.A1.Flex**, **4 OCPUs, 24 GB memory** (or 1 OCPU / 6 GB to start if capacity is short; resize later) |
+| Networking | **Create new virtual cloud network** + **Create new public subnet**. If "Assign public IPv4 address" is greyed out or off, add one after creation (step 3a). |
 | SSH keys | **Paste public key** → contents of `oracle_stockscreener.pub` |
 | Boot volume | **Specify a custom size: 150 GB** (Always Free includes ~200 GB in total) |
 
 Check that the shape and the boot volume show the **Always Free-eligible** label, then click **Create**.
 
-**"Out of host capacity" error?** This is common for free accounts in busy regions. Options:
-- Try again later. Early morning or late evening often works, and it can take a few days.
-- Try a different **availability domain** if the region offers more than one.
-- Start smaller (**2 OCPUs / 12 GB**) and resize later: **Instance → Edit → Shape**.
+**"Out of host capacity" error?** Oracle has no free Arm capacity in the region right now (Toronto has a single availability domain). Retry automatically:
+1. At the bottom of the create screen click **Save as stack** (this closes the wizard; the settings are kept in **Resource Manager → Stacks**).
+2. Open **Cloud Shell** (the `>_` icon, top right), and upload or paste `infra/oracle/retry-create.sh` from this repo.
+3. Find the stack OCID: `oci resource-manager stack list --compartment-id "$OCI_TENANCY" --query 'data[].{name:"display-name",id:id}' --output table`
+4. Run `bash retry-create.sh <stack-ocid>`. It retries every 5 minutes and stops with **SUCCESS** when the server is created. Keep the Cloud Shell tab open; if it disconnects, run it again.
+
+Once created, **never Stop the server** (a stopped Arm server gives up its capacity); use **Reboot** if needed. Resizing also needs free capacity.
+
+### 3a. Add a public IP (if the server has none)
+
+Instance page → **Attached VNICs** (or **Networking**) → click the VNIC → **IP administration** / **IPv4 addresses** → on the private IP row **⋮ → Edit** → **Public IP type: Ephemeral public IP** → **Update**.
 
 Leave the default firewall (security list) as it is: **only port 22 (SSH) open**. Don't open ports 8000 or 8501. The app is reached through Tailscale instead.
 
@@ -97,9 +125,10 @@ Set at least:
 | `PG_SHARED_BUFFERS` | `6GB` |
 | `PG_EFFECTIVE_CACHE_SIZE` | `14GB` |
 | `PG_SHM_SIZE` | `7g` |
+| `TIINGO_API_KEY` | Optional. A free key from tiingo.com makes Tiingo the primary US price source (Yahoo stays the fallback and covers TSX) |
 | `DISCORD_ADMIN_WEBHOOK_URL` | Optional: a Discord channel webhook for system warnings (**Channel settings → Integrations → Webhooks → New webhook → Copy URL**) |
 
-(If you started with 2 OCPU / 12 GB, use `3GB` / `7GB` / `4g` instead.)
+(For 2 OCPU / 12 GB use `3GB` / `7GB` / `4g`; for 1 OCPU / 6 GB use `1GB` / `3GB` / `2g`, as in `.env.example`.)
 
 Start everything (the first build takes several minutes):
 
@@ -117,7 +146,9 @@ docker compose -f infra/docker-compose.yml --env-file .env exec api stockscreene
 
 With Tailscale on, open **`http://100.x.y.z:8501`** (your server's Tailscale IP) on your phone or laptop. On a phone, use **Add to Home Screen** for an app-like icon.
 
-The **System status** page should show Database, Redis and Background worker as **OK**. The utilization verdict appears after about a day of samples.
+The **System status** page should show Database, Redis and Background worker as **OK**.
+
+**First data load:** on its first start the worker automatically loads the S&P 500 and S&P/TSX 60 lists, USD/CAD rates and 10 years of daily prices for about 560 stocks, then computes signals. This takes roughly 15–30 minutes; progress shows under **Market data** and **Background jobs** on the status page. After that, prices update every weekday at 18:15 Toronto time. To run it by hand: `docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener data bootstrap`. The utilization verdict appears after about a day of samples.
 
 **Adding your wife or brother-in-law later:** invite them to your tailnet from the Tailscale admin console (or share just this machine with them), then create an app login for each: `... exec api stockscreener create-user` (without `--admin`).
 
@@ -163,5 +194,5 @@ $C start api worker ui
 
 - **Can't open the dashboard:** check that Tailscale is connected on your device, and that `BIND_ADDRESS` in `.env` matches `tailscale ip -4` on the server. Re-run `deploy.sh` after changing `.env`.
 - **"Background worker: NOT RUNNING":** run `... logs worker` and look for errors.
-- **Oracle emails about idle reclamation:** check the System status page. Memory use should sit well above 20% with the Postgres settings above.
+- **Oracle emails about idle reclamation:** these don't apply to Pay-As-You-Go accounts. On a free account, check the System status page; memory use should sit well above 20% with the Postgres settings above.
 - **Instance was stopped:** start it again from the console (**Instance → Start**). If the data is lost, create a new VM, follow this guide, and restore the latest off-server backup.

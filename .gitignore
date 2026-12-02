@@ -14,3 +14,4 @@ backups/
 .ruff_cache/
 .mypy_cache/
 .pytest_cache/
+dump.rdb

@@ -1,6 +1,6 @@
 # Plan: optimizing the model systematically
 
-*Drafted 2026-12-02, revised the same day after a second research pass (§10 lists what
+*Drafted 2026-12-02, revised the same day after a second research pass (§11 lists what
 changed). A plan for discussion; nothing here is built yet. Building the tooling in §8 needs
 owner approval, like any phase.*
 
@@ -176,7 +176,7 @@ For each signal, each horizon (5, 21, 63, 126 days) and each market:
   measured every 5 days shares most of its days with the next one, so plain t-stats come out
   roughly 2× too high (about 3.5× for 63-day returns). Use Newey–West standard errors, or
   measure only every *h* days. ⚠️ The current "What worked" tab has exactly this problem; see
-  §10.
+  §11.
 - **Quintile returns**: does the top fifth beat the bottom fifth, and is the order monotonic
   (1 < 2 < 3 < 4 < 5)?
 - **Sector-neutral IC**: is it just picking a sector?
@@ -249,7 +249,7 @@ heat-map of results makes plateaus visible.
 - **Random-portfolio test** (second pass): run the same trading rules 1,000 times with random
   picks from the same universe. Then see where the model ranks. A model that doesn't beat ~95%
   of random portfolios has no edge, whatever the benchmark says. This also takes care of the
-  benchmark mismatch in §10.
+  benchmark mismatch in §11.
 - **Know what a backtest can and can't tell apart.** For a strategy whose Sharpe ratio is 0.3
   better than the benchmark's, the t-stat is about 0.3 × √years, so it takes about **44 years
   of data** to reach t = 2. Equity-curve comparisons over 5–10 years can't separate small
@@ -299,15 +299,15 @@ research aid rather than a trading signal.
 | R4 | **Signal scorecard** page (§5 step 1), with scaling comparison (step 2) | See which signals earn their place | Medium |
 | R5 | **Optimizer** (steps 3–5): weight methods, rule grid with heat-maps, trial ledger, deflated Sharpe, PBO. Writes the result as a **new model version** (never overwriting) | The systematic loop, with the guard-rails built in | Large |
 | R6 | **Holdout lock**: the app refuses to show holdout-period results until you deliberately unlock them once, and records that you did | Protects you from peeking | Small |
-| R0 | ✅ *Built 2026-12-02.* **Fixes to the shipped Backtest Lab** (§10): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
+| R0 | ✅ *Built 2026-12-02.* **Fixes to the shipped Backtest Lab** (§11): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
 | R7 | **Survivorship fix** (§4b): removed index members, delisted prices, coverage per year | Required before trusting pre-2016 years | Medium |
-| R8 | **Machine-learning model in the research kit** (§11): gradient boosting on the research dataset, refit year by year, compared with the simple models | Shows how much a nonlinear model adds and which signal combinations matter | Medium |
+| R8 | **Machine-learning model in the research kit** (§10): gradient boosting on the research dataset, refit year by year, compared with the simple models | Shows how much a nonlinear model adds and which signal combinations matter | Medium |
 | R9 | *Optional, needs LLM opt-in*: score headlines with Claude alongside FinBERT, on forward data only, within the spend cap | Tests whether a stronger language model reads news better | Small |
 
 Every piece extends the look-ahead test suite, as for the backtester.
 
 **Suggested order:** R0 (done) and R1 first (R1 because every week of delay is lost data).
-Then the **research kit** (§11: R2 + R4 + R8 together). Then R3 → R7 (before relying on early
+Then the **research kit** (§10: R2 + R4 + R8 together). Then R3 → R7 (before relying on early
 years) → R5 → R6. R9 only if the earlier steps show there's something to find. R1 + R2 + R4 give useful answers on their own. Your manual tuning in the
 Backtest Lab can continue meanwhile.
 
@@ -319,7 +319,7 @@ Backtest Lab can continue meanwhile.
 - **Me:** build the approved pieces. Read scorecards and optimizer output with you. Propose
   the structural changes (signals to add, drop or flip) with the evidence behind each.
 
-## 11. The research kit: heavy analysis on your server, short reports for Claude
+## 10. The research kit: heavy analysis on your server, short reports for Claude
 
 *Added at the owner's request: run the analysis on the Oracle server, with no tokens or API
 spend, and bring back only a compact summary for interpretation.*
@@ -365,7 +365,7 @@ API spend. Reading a 30 KB summary costs far fewer tokens than a session doing t
 acceptance criteria, it could become an optional "ML score" category in the live model. That
 would be its own approval.
 
-## 10. Second pass: gaps found and how the plan changed
+## 11. Second pass: gaps found and how the plan changed
 
 **Corrections to the first draft (and to the app):**
 

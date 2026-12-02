@@ -4,11 +4,14 @@
   composite, a category, a group) and by what they returned over the next `horizon`
   sessions (bought at the next open). The rank correlation of the two is that day's IC; its
   average says how useful the part was (0 = no better than chance, 0.05 is already decent).
+  Sample days are `step` sessions apart but returns span `horizon` sessions, so neighbouring
+  ICs share days; the t-stat uses Newey-West errors so that overlap doesn't inflate it.
 - Returns by rating: the average next-`horizon` return of stocks in each rating.
 - Trades by top driver: how trades did, grouped by the group that pushed the score most when
   each trade was entered, and by whether each category was positive at entry.
 """
 
+import math
 from datetime import date
 
 import numpy as np
@@ -30,6 +33,25 @@ def _rank(x: np.ndarray) -> np.ndarray:
     sums = np.zeros(len(counts))
     np.add.at(sums, inv, ranks)
     return (sums / counts)[inv]
+
+
+def overlap_lags(horizon: int, step: int) -> int:
+    """How many neighbouring samples share days with each one."""
+    return max(0, math.ceil(horizon / step) - 1)
+
+
+def newey_west_t(vals: np.ndarray, lags: int) -> float | None:
+    """t-stat of the mean with Newey-West (Bartlett) standard errors."""
+    n = vals.size
+    if n < 3:
+        return None
+    x = vals - vals.mean()
+    var = float(x @ x) / n
+    for lag in range(1, min(lags, n - 1) + 1):
+        var += 2 * (1 - lag / (lags + 1)) * float(x[lag:] @ x[:-lag]) / n
+    if var <= 0:
+        return None
+    return float(vals.mean()) / math.sqrt(var / n)
 
 
 def spearman(a: np.ndarray, b: np.ndarray) -> float | None:
@@ -103,14 +125,16 @@ def factor_study(
             if ok.sum() >= MIN_NAMES and (ic := spearman(col[ok], fwd[ok])) is not None:
                 ics[f"grp:{g}"].append(ic)
 
+    lags = overlap_lags(horizon, step)
+
     def stat(vals: list[float]) -> dict[str, float | int | None]:
         if not vals:
             return {"mean_ic": None, "t_stat": None, "positive_share": None, "days": 0}
         a = np.asarray(vals)
-        sd = float(a.std(ddof=1)) if a.size > 1 else 0.0
+        t = newey_west_t(a, lags)
         return {
             "mean_ic": round(float(a.mean()), 4),
-            "t_stat": round(float(a.mean()) / sd * np.sqrt(a.size), 2) if sd > 0 else None,
+            "t_stat": round(t, 2) if t is not None else None,
             "positive_share": round(100 * float((a > 0).mean()), 1),
             "days": int(a.size),
         }
@@ -137,6 +161,7 @@ def factor_study(
     return {
         "horizon": horizon,
         "sample_days": len(sample),
+        "t_stat_method": f"Newey-West, {lags} lags (samples every {step} sessions)",
         "parts": parts,
         "by_rating": [
             {

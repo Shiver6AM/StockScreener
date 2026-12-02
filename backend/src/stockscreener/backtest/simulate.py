@@ -9,6 +9,7 @@ before that moment (the previous business day's), plus an optional conversion fe
 """
 
 from bisect import bisect_right
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
@@ -111,6 +112,9 @@ class EquityPoint:
     invested: float
     positions: int
     benchmark: float | None
+    # the same universe held in equal amounts, rebalanced daily, no costs: a like-for-like
+    # yardstick (the strategy is equal-weight too; SPY/XIU weight by company size)
+    benchmark_ew: float | None = None
 
 
 @dataclass
@@ -155,6 +159,30 @@ class _State:
     )
 
 
+def _ew_return(
+    securities: list[SimSecurity],
+    d: date,
+    open_m: set[str],
+    rate: Callable[[str, date, str], float],
+) -> float:
+    """Average one-session return (in the base currency) of the universe members trading on
+    `d`: an equal-weight index of the same stocks the strategy picks from. Reporting only."""
+    rets = []
+    for s in securities:
+        if s.ref.market not in open_m or not s.member(d):
+            continue
+        i = s.prices.index.get(d)
+        if i is None or i == 0:
+            continue
+        p0, p1 = float(s.prices.close[i - 1]), float(s.prices.close[i])
+        if p0 <= 0 or p1 <= 0:
+            continue
+        ccy, m = s.ref.currency, s.ref.market
+        f0, f1 = rate(ccy, s.prices.dates[i - 1], m), rate(ccy, d, m)
+        rets.append(p1 * f1 / (p0 * f0) - 1)
+    return float(sum(rets) / len(rets)) if rets else 0.0
+
+
 def simulate(
     securities: list[SimSecurity],
     benchmarks: dict[str, PriceSeries],
@@ -173,6 +201,7 @@ def simulate(
     bench = benchmarks.get(bench_market)
     bench_ccy = MARKETS[Market(bench_market)].currency
     bench_units: float | None = None
+    ew_value = strategy.initial_capital
     slip = strategy.slippage_bps / 10_000
     fee = strategy.fx_fee_pct / 100
     prev_equity = strategy.initial_capital
@@ -321,7 +350,9 @@ def simulate(
                 if bench_units is None:
                     bench_units = strategy.initial_capital / bv
                 bvalue = bench_units * bv
-        curve.append(EquityPoint(d, equity, st.cash, invested, len(st.positions), bvalue))
+        if k > 0:
+            ew_value *= 1 + _ew_return(securities, d, open_m, rate)
+        curve.append(EquityPoint(d, equity, st.cash, invested, len(st.positions), bvalue, ew_value))
 
         # 4. decisions at the close, filled at the next open
         for sid in sorted(st.positions):

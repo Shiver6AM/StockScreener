@@ -457,11 +457,20 @@ def _results() -> None:
         f"{(strat['total_return'] or 0) - (bench['total_return'] or 0):+.1f} pts vs {blabel}",
         help=f"{blabel} returned {fmt_pct(bench['total_return'])} over the same period.",
     )
+    ew = s.get("benchmark_ew") or {}
     cols[1].metric(
         "Per year (CAGR)",
         fmt_pct(strat["cagr"]),
         f"{blabel}: {fmt_pct(bench['cagr'])}",
         delta_color="off",
+        help=(
+            f"Equal weight: the same stocks held in equal amounts returned "
+            f"{fmt_pct(ew.get('cagr'))} a year. That's the like-for-like comparison: the "
+            f"strategy holds equal amounts too, while {blabel} weights by company size, so in "
+            "years when a few giants lead, any equal-weight portfolio lags it."
+            if ew.get("cagr") is not None
+            else None
+        ),
     )
     cols[2].metric(
         "Sharpe ratio",
@@ -500,8 +509,9 @@ def _results() -> None:
     )
     st.caption(
         f"{s['initial_capital']:,.0f} {ccy} {verb} {s['final_equity']:,.0f} {ccy}.{cost_text} "
-        f"Grey: {blabel} bought and held with the same money. Bottom: how far the portfolio "
-        "was below its previous high."
+        f"Grey: {blabel} bought and held with the same money. Dotted: the same stocks held in "
+        "equal amounts (the fairest yardstick). Bottom: how far the portfolio was below its "
+        "previous high."
     )
 
     tabs = st.tabs(
@@ -593,6 +603,16 @@ def _attribution(res: dict[str, Any]) -> None:
     with st.expander("Every group of signals"):
         st.plotly_chart(
             build_ic_bars([p for p in f["parts"] if p["kind"] == "grp"]), use_container_width=True
+        )
+    if f.get("t_stat_method"):
+        st.caption(
+            "Hover a bar for its t-stat (how sure we can be it isn't luck; above about 3 is "
+            f"convincing). Corrected for overlapping returns: {f['t_stat_method']}."
+        )
+    else:
+        st.caption(
+            "This run was made before the t-stat correction: its t-stats are too high when "
+            "the horizon is longer than 5 sessions. Re-run it for corrected numbers."
         )
     ta = res["trade_attribution"]
     st.markdown("**Trades by what drove the score when they were bought**")

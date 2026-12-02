@@ -129,7 +129,13 @@ def segment(
     }
     bpts = [p for p in pts if p.benchmark]
     out["benchmark"] = series_stats([p.date for p in bpts], [p.benchmark or 0.0 for p in bpts])
+    out["benchmark_ew"] = _ew_stats(pts)
     return out
+
+
+def _ew_stats(pts: list[EquityPoint]) -> dict[str, float | int | None]:
+    epts = [p for p in pts if p.benchmark_ew]
+    return series_stats([p.date for p in epts], [p.benchmark_ew or 0.0 for p in epts])
 
 
 def summary(sim: SimResult, initial: float) -> dict[str, object]:
@@ -145,6 +151,7 @@ def summary(sim: SimResult, initial: float) -> dict[str, object]:
     out: dict[str, object] = {
         "strategy": strat,
         "benchmark": bench,
+        "benchmark_ew": _ew_stats(eq),
         "relative": _relative(eq),
         "trades": trade_stats(sim.trades),
         "exposure": _r(100 * exposure, 1),
@@ -155,6 +162,8 @@ def summary(sim: SimResult, initial: float) -> dict[str, object]:
     }
     sc, bc = strat.get("cagr"), bench.get("cagr")
     out["excess_cagr"] = _r(sc - bc) if isinstance(sc, float) and isinstance(bc, float) else None
+    ec = out["benchmark_ew"].get("cagr") if isinstance(out["benchmark_ew"], dict) else None
+    out["excess_cagr_ew"] = _r(sc - ec) if isinstance(sc, float) and isinstance(ec, float) else None
     return out
 
 
@@ -168,12 +177,18 @@ def yearly(sim: SimResult) -> list[dict[str, object]]:
         last = pts[-1]
         s = last.equity / first.equity - 1 if first.equity else None
         b = last.benchmark / first.benchmark - 1 if last.benchmark and first.benchmark else None
+        ew = (
+            last.benchmark_ew / first.benchmark_ew - 1
+            if last.benchmark_ew and first.benchmark_ew
+            else None
+        )
         out.append(
             {
                 "year": y,
                 "strategy": _r(100 * s) if s is not None else None,
                 "benchmark": _r(100 * b) if b is not None else None,
                 "excess": _r(100 * (s - b)) if s is not None and b is not None else None,
+                "benchmark_ew": _r(100 * ew) if ew is not None else None,
                 "trades": sum(1 for t in sim.trades if t.entry_date.year == y),
                 "partial": (y == years[0] and prev is None) or y == years[-1],
             }
@@ -215,6 +230,7 @@ def curve(sim: SimResult, max_points: int = 1500) -> dict[str, list[object]]:
         "dates": [p.date.isoformat() for p in pts],
         "equity": [round(p.equity, 2) for p in pts],
         "benchmark": [round(p.benchmark, 2) if p.benchmark else None for p in pts],
+        "benchmark_ew": [round(p.benchmark_ew, 2) if p.benchmark_ew else None for p in pts],
         "drawdown": [round(100 * float(x), 2) for x in dd],
         "exposure": [round(100 * p.invested / p.equity, 1) if p.equity else 0 for p in pts],
         "positions": [p.positions for p in pts],

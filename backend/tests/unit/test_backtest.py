@@ -178,3 +178,40 @@ def test_reports_are_json_ready(cfg) -> None:  # type: ignore[no-untyped-def]
     json.dumps(tm)
     assert len(tm["rows"]) == 4  # type: ignore[arg-type]
     assert all(r["returns"]["5"] is not None for r in tm["rows"])  # type: ignore[index, union-attr]
+
+
+def test_equal_weight_benchmark_is_the_average_member_return() -> None:
+    from tests.backtest_helpers import World
+
+    w = world()
+    us = World(inputs=w.inputs[:2], benchmarks=w.benchmarks, fx=w.fx)  # AAA, BBB (USD)
+    prepared, res = run(us, base="USD")
+    pts = res.equity
+    assert pts[0].benchmark_ew == pytest.approx(100_000)
+    for k in (1, 50, len(pts) - 1):
+        d, prev = pts[k].date, pts[k - 1].date
+        rets = []
+        for p in prepared:
+            i, j = p.prices.index[d], p.prices.index[prev]
+            rets.append(float(p.prices.close[i]) / float(p.prices.close[j]) - 1)
+        assert pts[k].benchmark_ew == pytest.approx(
+            pts[k - 1].benchmark_ew * (1 + sum(rets) / 2)  # type: ignore[operator]
+        )
+    s = series_stats([p.date for p in pts], [p.benchmark_ew or 0.0 for p in pts])
+    assert s["total_return"] is not None
+
+
+def test_newey_west_corrects_for_overlapping_samples() -> None:
+    from stockscreener.backtest.attribution import newey_west_t, overlap_lags
+
+    assert overlap_lags(20, 5) == 3 and overlap_lags(5, 5) == 0 and overlap_lags(63, 5) == 12
+    rng = np.random.default_rng(7)
+    iid = rng.normal(0.02, 0.1, 4000)
+    plain = float(iid.mean() / iid.std(ddof=1) * np.sqrt(iid.size))
+    # no overlap: about the same as the plain t-stat
+    assert newey_west_t(iid, 0) == pytest.approx(plain, rel=0.01)
+    # overlapping 4-period sums sampled every period: plain t is ~2x too high
+    over = np.convolve(rng.normal(0.005, 0.05, 4003), np.ones(4), mode="valid")
+    naive = float(over.mean() / over.std(ddof=1) * np.sqrt(over.size))
+    nw = newey_west_t(over, overlap_lags(4, 1))
+    assert nw is not None and 1.6 < naive / nw < 2.4

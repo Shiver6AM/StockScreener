@@ -1,0 +1,248 @@
+# StockScreener: Architecture
+
+> Status: **draft for review**. Based on `docs/SPEC.md` (see Section 1a, Decisions So Far). Free-tier limits quoted here change often. Verify them when each component is built.
+
+## 1. Goals that drive the design
+
+1. **Honest backtests.** Live scoring and backtesting run **the same scoring code** against a point-in-time data layer, so the backtest can't see anything the live system couldn't have seen.
+2. **Free to run.** One Oracle Cloud Always Free ARM server, free data sources, local ML. Paid services are optional plug-ins.
+3. **Swappable everything.** Data vendors, sentiment models, brokers and alert channels all sit behind interfaces.
+4. **Small but multi-user.** Real logins and per-user settings from day one (me, plus possibly 2 family members). Market data is shared.
+5. **Batch-first.** Swing and long-term horizons only need daily bars and periodic news pulls, so nothing needs real-time streaming.
+
+## 2. System overview
+
+```
+                         ┌───────────────────── Oracle Cloud Always Free (ARM, Ubuntu) ─────────────────────┐
+                         │                                                                                  │
+ Free data sources       │   ┌──────────────┐     ┌──────────────────────────┐     ┌──────────────────────┐ │
+ ─────────────────       │   │  Scheduler   │────▶│  Workers (ARQ + Redis)   │────▶│  PostgreSQL          │ │
+ Prices (yfinance,       │   │ (ARQ cron)   │     │  • ingest prices / FX    │     │  + TimescaleDB       │ │
+  Tiingo, Alpha Vantage) │──▶└──────────────┘     │  • ingest EDGAR filings  │     │  + pgvector          │ │
+ SEC EDGAR               │                        │  • ingest news / Reddit  │     │                      │ │
+ Finnhub / Marketaux     │                        │  • FinBERT sentiment     │◀───▶│  prices, filings,    │ │
+ Outlet RSS feeds        │                        │  • indicators, patterns  │     │  news, signals,      │ │
+ Reddit API              │                        │  • scoring, alerts       │     │  scores, configs,    │ │
+ Bank of Canada (FX)     │                        │  • backtests             │     │  users, backtests    │ │
+ FRED (macro)            │                        └──────────────────────────┘     └──────────┬───────────┘ │
+                         │                                     │                              │             │
+                         │                                     ▼                              │             │
+                         │                        ┌──────────────────────────┐                │             │
+                         │                        │  FastAPI (REST + auth)   │◀───────────────┘             │
+                         │                        └────────────┬─────────────┘                              │
+                         │                                     │                                            │
+                         │                        ┌────────────▼─────────────┐                              │
+                         │                        │  Streamlit dashboard     │  (Next.js PWA later)         │
+                         │                        └────────────┬─────────────┘                              │
+                         └─────────────────────────────────────┼────────────────────────────────────────────┘
+                                                               │  Tailscale (private network only)
+                                          ┌────────────────────┼───────────────────┐
+                                          ▼                    ▼                   ▼
+                                     My laptop            My phone          Family devices
+                                                                                    
+   Outbound: Discord webhooks (alerts) · IBKR API (late phase, paper first) · Claude API (optional, off by default)
+```
+
+All services run under **Docker Compose** on one server. The dashboard is **not exposed to the public internet**. Access is only through Tailscale.
+
+## 3. Hosting: Oracle Cloud Always Free
+
+| Resource | Always Free allowance (verify) | Our use |
+|---|---|---|
+| Ampere A1 (ARM64) compute | Up to 4 OCPUs / 24 GB RAM in total | One VM with all of it: Postgres ~6 GB, FinBERT ~2 GB, workers, API, UI |
+| Block storage | ~200 GB in total | Boot volume + data volume for Postgres |
+| Object Storage | ~20 GB | Nightly database backups and Parquet exports |
+| Outbound data | Generous monthly allowance | Negligible for us |
+
+**Things to know:**
+- **ARM64:** every Docker image and Python wheel must support `linux/arm64`. PyTorch CPU, TA-Lib, TimescaleDB and pgvector all do, but check each new dependency.
+- **Idle reclamation:** Oracle may reclaim Always Free VMs that stay very idle (low CPU, network and memory) for a week. Our daily jobs help. The reliable fix is to **upgrade the account to Pay-As-You-Go**. It stays free while usage remains within Always Free limits, and isn't subject to reclamation. Set a $0–1 budget alert.
+- **Region:** choose a Canadian home region (Toronto or Montréal). It can't be changed later. A1 capacity is sometimes temporarily unavailable, so retry provisioning if that happens.
+- **Local development:** the same Docker Compose stack runs on a laptop, so Oracle is only needed for always-on use.
+
+**Private access:** Tailscale on the server and on each user's devices. Tailscale's free Personal plan covers a small number of users (verify the current limit; 3 users fits me plus 2 family members). Optionally, use Tailscale Serve to give the dashboard an HTTPS URL inside the private network.
+
+## 4. Components
+
+### 4.1 Data providers (adapter layer)
+
+Every external source implements a typed interface:
+
+```python
+class PriceProvider(Protocol):
+    def daily_bars(self, symbols: list[Symbol], start: date, end: date) -> pl.DataFrame: ...
+
+class FundamentalsProvider(Protocol): ...
+class NewsProvider(Protocol):
+    def fetch(self, since: datetime, symbols: list[Symbol] | None) -> list[RawContentItem]: ...
+class SocialProvider(Protocol): ...
+class FxProvider(Protocol): ...
+class Broker(Protocol):        # CSV import, PaperBroker, IBKRBroker (later)
+class AlertChannel(Protocol):  # Discord webhook now, push later
+```
+
+Shared behaviour for all providers: rate limiting (token bucket stored in Redis), retries with backoff, response caching, per-provider health metrics, and quota tracking against free-tier limits.
+
+**Initial free provider choices:**
+
+| Data | Primary | Fallback / notes |
+|---|---|---|
+| US daily prices | Tiingo (free tier) | yfinance |
+| TSX daily prices (`.TO`) | yfinance | Alpha Vantage free tier. yfinance is unofficial and may break, so cache aggressively and alert when it fails. |
+| US fundamentals, insider trades, filings | **SEC EDGAR** (company facts XBRL, submissions, Form 4) | n/a |
+| Canadian fundamentals | EDGAR for interlisted companies (40-F/6-K) | yfinance / free-tier vendor for others, with a lower coverage score |
+| Earnings dates and surprises | Finnhub free tier | Derived from filings |
+| News | Finnhub company news, Marketaux, outlet RSS (US + Canadian outlets) | Archived from day one |
+| Social | Reddit API (OAuth, personal use) | StockTwits if free access exists. X, Facebook and Instagram deferred. |
+| FX (USD/CAD) | Bank of Canada Valet API | n/a |
+| Macro | FRED | n/a |
+| Exchange calendars | `exchange_calendars` / `pandas_market_calendars` (XNYS, XTSE) | n/a |
+| Index membership | S&P 500 and S&P/TSX 60 lists, with history of membership changes where available | Used to reduce survivorship bias |
+
+### 4.2 Storage (PostgreSQL 16 + TimescaleDB + pgvector)
+
+- **Time-series tables** (TimescaleDB hypertables with compression): `price_bars`, `signals`, `scores`, `fx_rates`.
+- **Point-in-time columns everywhere:** `published_at` / `filed_at` / `available_at` (when we could first have known it) and `ingested_at`. Backtests filter on `available_at`.
+- **pgvector** embeddings on `content_items`, used for near-duplicate detection and semantic search.
+- **Multi-user tables:** `users`, and per-user `watchlists`, `model_configs`, `portfolios`, `alerts`, `journal_entries`. Market data tables are shared and have no user column.
+- **Migrations:** Alembic. **ORM:** SQLAlchemy 2.0 (typed). Heavy analytics read straight into Polars.
+
+The full table list is in `SPEC.md` Section 6. Additions: `securities.exchange`, `securities.currency`, `securities.country`, `fx_rates`, `users`, `universe_lists` / `universe_members(valid_from, valid_to)`.
+
+### 4.3 Workers and schedule (ARQ on Redis)
+
+| Job | When (Eastern Time) | Notes |
+|---|---|---|
+| `ingest_news` | Every 30–60 min, 6:00–22:00 | Watchlist tickers plus market-wide feeds |
+| `ingest_social` | Hourly | Watchlist tickers, configured subreddits |
+| `analyze_content` | After each ingest | Entity linking → dedup → FinBERT sentiment → event classification (rules, or Claude if enabled) |
+| `ingest_prices` | ~18:00 on NYSE/TSX trading days | Incremental. Handles splits and dividends. |
+| `ingest_fx` | Daily | Bank of Canada publishes daily rates |
+| `ingest_filings` | Every 2–4 h | EDGAR submissions and Form 4 for the universe |
+| `compute_technicals` | After `ingest_prices` | Indicators and patterns → `signals` |
+| `compute_fundamentals` | After `ingest_filings` | Metrics → `signals` |
+| `score_universe` | After technicals | For each active model profile × security → `scores` |
+| `evaluate_alerts` | After scoring, and after news analysis for event alerts | → Discord |
+| `update_credibility` | Weekly | Source and author track-record scores |
+| `backup` | Nightly | `pg_dump` → Oracle Object Storage. Keep 14 daily + 8 weekly. |
+| `run_backtest` | On demand from the UI | Queued, with progress reported back to the UI |
+
+### 4.4 NLP pipeline
+
+```
+raw item → normalize → ticker linking (cashtags, company-name dictionary, ambiguity rules)
+        → embedding (small local model, e.g., all-MiniLM) → near-duplicate grouping
+        → FinBERT sentiment per (item, ticker) → event type (keyword rules first; Claude optional)
+        → relevance + novelty → content_ticker_links
+```
+
+- FinBERT runs on CPU in a worker. It handles a few thousand items a day easily on 4 ARM cores.
+- **Claude API (optional):** behind a `LLMClient` interface. Off by default, with a monthly spend cap and response caching. Used for event classification, summaries and the daily briefing once enabled.
+
+### 4.5 Technical and fundamental engines
+
+- Indicators via TA-Lib (C library, arm64 build in the Docker image), with pandas-ta for anything TA-Lib lacks.
+- Chart pattern detection (head & shoulders, triangles, flags and so on) is custom code on pivot points. Each pattern gets a confidence score, and hit rates are tracked over time.
+- Fundamentals: metrics computed from XBRL facts **as of each filing date**, plus peer and own-history percentiles.
+
+### 4.6 Scoring engine (the core)
+
+One **pure function** is used by both live scoring and backtests:
+
+```python
+def score(security: Security, as_of: datetime, data: PointInTimeView, config: ModelConfig) -> ScoreResult
+```
+
+- `PointInTimeView` returns only data with `available_at <= as_of`. It's the **only** way scoring code can read data.
+- `ModelConfig` is a versioned JSON document (validated with Pydantic) with this structure:
+  - weight tree: category → sub-signal → source → author
+  - decay half-lives
+  - normalization method
+  - rules / filters
+  - rating thresholds
+- `ScoreResult` contains the composite (0–100), rating, confidence, and a **contribution breakdown** (each signal's weighted contribution, with links to the evidence).
+- Two seeded profiles: **Swing (days–weeks)** and **Long-term (~18 months)**.
+- Each user has their own profiles. Config changes create new versions and never overwrite old ones.
+
+### 4.7 Backtesting engine
+
+- **Event-driven loop:** for each trading day (per exchange calendar): build a `PointInTimeView(as_of = close)` → `score()` → strategy rules → orders → simulated fills at the **next day's open**, with costs and slippage → portfolio update.
+- Handles CAD/USD positions using historical FX rates. Reports in the chosen base currency.
+- Universe membership is taken *as of each date*, so stocks that were added to or dropped from an index are handled correctly. Delisting coverage is limited on free data, and the UI shows a warning about it.
+- Outputs: equity curve, trades, metrics, per-component attribution, and data coverage for each component over the period.
+- Parameter sweeps and walk-forward analysis run as batch jobs (vectorbt can be added later for fast sweeps on technical-only signals).
+- **Look-ahead-bias test suite:** synthetic datasets where any leak of future data changes results in a known, detectable way. These tests must pass in CI.
+
+### 4.8 API and UI
+
+- **FastAPI** provides REST endpoints with OpenAPI docs and session-cookie login (argon2-hashed passwords). An admin (me) creates user accounts.
+- **Streamlit** is a multi-page app that **only talks to the FastAPI service**, never to the database directly. That way the later Next.js PWA can reuse the same API.
+- Charts use Plotly in Streamlit, with candlesticks and event/pattern markers. TradingView Lightweight Charts comes with the Next.js UI later.
+
+### 4.9 Brokers and portfolios
+
+- `CsvImportBroker`: parses TD Direct Investing and Wealthsimple holdings and activity exports. Formats are mapped per broker and can be updated as the export formats change.
+- `PaperBroker`: built-in simulator used for forward-testing and paper trading.
+- `IBKRBroker` (late phase): uses the IBKR API with a paper account first. Hard limits: max order size, max daily loss, max positions, an allowed-symbols list, a **global kill switch**, and an audit log of every decision and order. Live trading needs an explicit per-user opt-in.
+
+### 4.10 Alerts
+
+- Rules: score crosses a threshold, rating changes, a pattern triggers, insider buying, a high-impact news event, a holding gets a sell signal.
+- Delivered through `DiscordWebhookChannel`, with one webhook per user. Alerts are deduplicated, rate-limited, and support quiet hours.
+
+## 5. Repository layout (proposed)
+
+```
+stockscreener/
+├── CLAUDE.md
+├── README.md
+├── docs/            SPEC.md, ARCHITECTURE.md, PLAN.md, decisions/ (ADRs)
+├── backend/
+│   ├── pyproject.toml          (uv-managed)
+│   ├── src/stockscreener/
+│   │   ├── config.py           (pydantic-settings, reads .env)
+│   │   ├── db/                 (models, session, alembic migrations)
+│   │   ├── domain/             (Security, Signal, ModelConfig, ScoreResult …)
+│   │   ├── providers/          (prices/, fundamentals/, news/, social/, fx/, calendars/)
+│   │   ├── ingestion/          (jobs that call providers and store results)
+│   │   ├── nlp/                (linking, dedup, sentiment, events, llm/)
+│   │   ├── technicals/         (indicators, patterns)
+│   │   ├── fundamentals/
+│   │   ├── pit/                (PointInTimeView)
+│   │   ├── scoring/
+│   │   ├── backtest/
+│   │   ├── portfolio/          (brokers/, paper, csv import)
+│   │   ├── alerts/
+│   │   ├── api/                (FastAPI app, routers, auth)
+│   │   └── workers/            (ARQ settings, cron schedule)
+│   └── tests/                  (unit/, integration/, lookahead/, fixtures/)
+├── ui/streamlit/               (app.py, pages/)
+├── infra/
+│   ├── docker-compose.yml      (+ docker-compose.dev.yml)
+│   ├── docker/                 (Dockerfiles, arm64 + amd64)
+│   └── oracle/                 (provisioning notes, cloud-init, backup scripts)
+└── .github/workflows/          (CI: lint, type-check, tests incl. look-ahead suite)
+```
+
+## 6. Tech stack summary
+
+Python 3.12 · uv · FastAPI · SQLAlchemy 2 + Alembic · Pydantic v2 · Polars (+ pandas where libraries need it) · TA-Lib + pandas-ta · PyTorch CPU + Hugging Face Transformers (FinBERT) · sentence-transformers · ARQ + Redis · PostgreSQL 16 + TimescaleDB + pgvector · Streamlit + Plotly · Docker Compose · Tailscale · GitHub Actions · pytest, ruff, mypy, pre-commit.
+
+## 7. Security and secrets
+
+- `.env` on the server only (never committed). `.env.example` is committed with placeholder values.
+- No public ports apart from SSH (key-only), or SSH over Tailscale only.
+- Passwords hashed with argon2. Sessions use secure cookies.
+- Broker credentials (later) are encrypted at rest. Every order passes through the risk-limit layer.
+
+## 8. Known risks and mitigations
+
+| Risk | Mitigation |
+|---|---|
+| yfinance breaks or is blocked | Provider fallbacks, local caching, failure alerts. A paid provider can be added later through the same adapter. |
+| Thin free news history limits news backtests | Archive from day one. The UI shows data coverage. |
+| Weak free fundamentals for non-interlisted TSX companies | Coverage and confidence shown in the UI. The adapter allows a paid source later. |
+| Survivorship bias (no delisted data) | Point-in-time index membership where available. Warnings in the UI. |
+| Oracle reclaims an idle VM or runs out of A1 capacity | Upgrade to Pay-As-You-Go (stays free). Nightly backups to Object Storage. The same Compose stack can move to any other server. |
+| Overfitting when tuning weights | Walk-forward analysis, out-of-sample splits, warnings on suspiciously good results. |
+| Data source terms of service | Official APIs first, respect rate limits, no paywall bypassing, personal use only. |

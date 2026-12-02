@@ -1,0 +1,120 @@
+# StockScreener: Implementation Plan
+
+> Status: **draft for review**. Each phase ends with working, tested, demo-able software. Tasks are sized for roughly one Claude Code session each. Tick boxes as work is merged.
+
+## Phase 0: Foundations
+
+**Goal:** an empty but running stack, locally and on Oracle.
+
+- [ ] Repo scaffolding per `ARCHITECTURE.md` §5; `uv` project; ruff, mypy, pytest, pre-commit
+- [ ] `config.py` (pydantic-settings) + `.env.example`
+- [ ] Docker Compose: Postgres (TimescaleDB + pgvector), Redis, api, worker, ui. Multi-arch images (amd64 + arm64).
+- [ ] Alembic setup + first migration: `users`, `securities`, `universe_lists`, `universe_members`
+- [ ] FastAPI skeleton: health endpoint, login/logout, admin command to create a user
+- [ ] Streamlit skeleton: login page + empty dashboard calling the API
+- [ ] ARQ worker + cron skeleton with a heartbeat job
+- [ ] GitHub Actions CI: lint, type-check, tests
+- [ ] `infra/oracle/README.md`: step-by-step guide for me to create the account (Canadian region, Pay-As-You-Go upgrade, budget alert), provision the A1 VM, install Docker + Tailscale, deploy, configure backups
+
+**Done when:** `docker compose up` runs locally, I can log in, CI is green, and the same stack runs on the Oracle VM over Tailscale.
+
+## Phase 1: Prices + technicals
+
+**Goal:** see technical signals on real US and TSX stocks.
+
+- [ ] Securities master: load S&P 500 and S&P/TSX 60 membership (with change history where available); exchange, currency and sector
+- [ ] Exchange calendars (NYSE, TSX); timezone handling (store UTC)
+- [ ] `PriceProvider` adapters: Tiingo (US), yfinance (US + `.TO`), Alpha Vantage fallback. Caching, rate limits, quota tracking.
+- [ ] `ingest_prices` job: 10-year backfill + daily incremental; split/dividend adjustment; data-quality checks (gaps, spikes)
+- [ ] `FxProvider`: Bank of Canada USD/CAD daily
+- [ ] Indicator library (trend, momentum, volatility, volume, relative strength vs. SPY / XIU)
+- [ ] Candlestick patterns (TA-Lib) + first chart patterns (support/resistance breakouts, golden/death cross, 52-week highs/lows, gaps, volume spikes)
+- [ ] `signals` hypertable; signals normalized to a common scale
+- [ ] Per-user watchlists (API + UI; any ticker can be added)
+- [ ] UI: watchlist table, stock page with candlestick chart, indicator overlays and pattern markers
+- [ ] Data freshness / job status page
+
+**Done when:** I add `AAPL` and `RY.TO` to my watchlist and see charts, indicators and detected patterns, refreshed automatically each evening.
+
+## Phase 2: Fundamentals + filings
+
+- [ ] EDGAR client (company facts XBRL, submissions, Form 4); CIK ↔ ticker mapping, including interlisted Canadian companies (40-F/6-K)
+- [ ] Fallback fundamentals adapter for non-interlisted TSX companies, with a coverage flag
+- [ ] Point-in-time fundamentals (`period_end` + `filed_at`/`available_at`)
+- [ ] Metrics: growth, margins, FCF, leverage, ROE/ROIC, valuation ratios; percentiles vs. own history and peers
+- [ ] Earnings events (dates, surprise where available) and earnings calendar
+- [ ] Insider transactions (Form 4) signals
+- [ ] UI: fundamentals panel, insider activity, upcoming earnings
+
+**Done when:** each stock page shows fundamentals as they were known on any chosen date, and fundamental signals are stored.
+
+## Phase 3: News ingestion + sentiment
+
+- [ ] `content_items`, `content_ticker_links`, `sources`, `authors` tables
+- [ ] Source registry + UI (add/edit/mute/weight outlets, authors, feeds); seed a default US + Canadian source set
+- [ ] Adapters: Finnhub news, Marketaux, RSS (generic, configurable feeds)
+- [ ] Ticker linking (cashtags, name dictionary, ambiguity rules, `.TO` handling)
+- [ ] Embeddings + near-duplicate grouping (pgvector)
+- [ ] FinBERT sentiment worker; event classification rules
+- [ ] Optional `LLMClient` (Claude) behind a feature flag with a spend cap (off by default)
+- [ ] UI: news feed per stock with sentiment and source; market-wide feed
+
+**Done when:** news for watchlist stocks appears within an hour, deduplicated, with sentiment and event type, and the archive grows daily.
+
+## Phase 4: Scoring model + model editor
+
+- [ ] `PointInTimeView`: the only data access path for scoring
+- [ ] `ModelConfig` schema (weight tree, decay, normalization, rules, thresholds) + versioning
+- [ ] Seed profiles: **Swing (days–weeks)** and **Long-term (~18 months)**
+- [ ] `score()` pure function with contribution breakdown and confidence
+- [ ] `score_universe` job; `scores` hypertable
+- [ ] UI: composite score + rating on watchlist and stock page; waterfall breakdown with evidence links; score history over price
+- [ ] UI: model editor (tree with sliders, live preview on a sample of stocks, save as new version, compare versions, roll back)
+- [ ] Screener page across the universe
+
+**Done when:** spec §11 success criteria are met. I can change a weight and see scores update, then save a named profile.
+
+## Phase 5: Backtesting
+
+- [ ] Look-ahead-bias test suite (written **before** the engine) + survivorship handling
+- [ ] Event-driven engine: daily loop, strategy rules (entry/exit thresholds, sizing, stops, max hold, long-only first), costs and slippage, next-open fills
+- [ ] Multi-currency portfolio accounting (CAD/USD)
+- [ ] Metrics, equity curve, trade list, per-component attribution, data coverage report
+- [ ] Modes: single stock, universe/portfolio, event study, "time machine" dashboard view
+- [ ] Compare runs; saved runs with config snapshots
+- [ ] Walk-forward / out-of-sample split + overfitting warnings
+- [ ] UI: Backtest Lab
+
+**Done when:** I can backtest both default profiles on US and TSX stocks over 5+ years (technical + fundamental) and the most recent period for news, compare versions, and see attribution.
+
+## Phase 6: Social + credibility
+
+- [ ] Reddit adapter (configurable subreddits, including r/CanadianInvestor); StockTwits if free access exists
+- [ ] Bot/spam/pump detection heuristics
+- [ ] Source and author credibility scoring (weekly job) + leaderboard UI
+- [ ] Social sentiment signals in the model (low default weight for Long-term)
+
+## Phase 7: Alerts, paper trading, portfolio
+
+- [ ] Alert rules engine + `DiscordWebhookChannel` (per-user webhook, dedup, quiet hours)
+- [ ] Daily briefing (template-based; Claude-written if enabled)
+- [ ] CSV import for TD Direct Investing and Wealthsimple holdings/activity
+- [ ] Portfolio view (CAD/USD), sell-signal flags on holdings
+- [ ] `PaperBroker` + paper-trading mode running a chosen model forward
+- [ ] Trade journal
+
+## Phase 8: Advanced (prioritize later)
+
+- [ ] IBKR Canada adapter (paper account first) with risk limits, kill switch, audit log, explicit opt-in
+- [ ] Macro regime detection (FRED) and regime-dependent weights
+- [ ] ML weight learner shown alongside the manual model
+- [ ] "Ask about this stock" chat (Claude, optional)
+- [ ] Next.js PWA front end (mobile-friendly, push notifications) reusing the FastAPI API
+- [ ] Options-flow signals (if a free source exists)
+- [ ] Optional paid data adapters
+
+## Working agreements
+
+- Small PRs/commits per task, with tests. Update docs when behaviour changes.
+- Any new external dependency must support arm64 and fit free tiers, or be flagged.
+- Record significant decisions as short ADRs in `docs/decisions/`.

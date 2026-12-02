@@ -6,7 +6,7 @@ Personal stock research tool: news/social sentiment + technical + fundamental an
 
 ## Status
 
-Phases 0 (foundations) and 1 (prices + technicals) are built. The owner is provisioning the Oracle server. **Don't start a phase until the owner approves it.**
+Phases 0–2 are built (foundations; prices + technicals; fundamentals, insiders, earnings). The app runs on the owner's Oracle server. **Don't start a phase until the owner approves it.**
 
 ## Stack
 
@@ -29,7 +29,7 @@ TEST_REDIS_URL=redis://localhost:6380/0 uv run pytest   # + integration (DB is W
 uv run alembic upgrade head                   # migrations (uses DATABASE_URL)
 uv run alembic revision -m "..."              # new migration; then edit by hand, keep models in sync
 uv run stockscreener --help                   # admin CLI (create-user, list-users, db-check)
-uv run stockscreener data bootstrap|universes|prices|fx|signals   # run data jobs now (real network)
+uv run stockscreener data bootstrap|universes|prices|fx|signals|sec|yahoo-fundamentals   # run data jobs now
 
 # UI (from ui/)
 uv sync && uv run streamlit run streamlit/app.py   # needs API_BASE_URL (default http://localhost:8000)
@@ -45,6 +45,8 @@ The look-ahead-bias suite (`tests/lookahead`) arrives with scoring (Phase 4) and
 - Auth: opaque bearer tokens, stored as SHA-256 hashes in `user_sessions` (see `docs/decisions/0001-auth-bearer-sessions.md`).
 - `markets.py` (US/TSX, calendars, symbol forms), `providers/` (yahoo, tiingo, bankofcanada, wikipedia, router), `ingestion/` (universes, prices, fx, signals, job tracking), `technicals/` (indicators, patterns/events, normalized signals), `prices.py` (adjusted closes), `securities.py`.
 - Securities store symbols without suffix plus `market` (`RY` + `TSX`); show them with `display_symbol` (`RY.TO`).
+- Fundamentals: `providers/sec.py` (EDGAR; needs `SEC_USER_AGENT`), `providers/yahoo_fundamentals.py`, `fundamentals/` (concepts, facts = point-in-time extraction, metrics = TTM snapshots + daily valuation, signals, form4, mapping = CIK matching). Facts keep every published version with `available_at` (EDGAR acceptance time, read as US Eastern = conservative). Never use facts without filtering on `available_at`.
+- The privacy hook blocks putting the owner's email into commands; SEC live tests need `SEC_USER_AGENT` set by the owner (cloud sessions can't use `!`). Use the fixtures in `tests/fixtures/sec_*` (synthetic, EDGAR format).
 - Signals: continuous (last ~400 days) + events (full history), score −1..+1, `available_at` = session close. Writes are incremental; pass `full_ids` after a price re-fetch.
 - Tests use recorded fixtures in `tests/fixtures/` (yfinance CSVs, Bank of Canada JSON, trimmed Wikipedia tables) and `tests/helpers.FakePriceProvider`. No live calls in tests.
 - `infra/`: Compose stack, Dockerfiles (multi-arch), `oracle/` deploy guide and scripts (incl. `retry-create.sh`).

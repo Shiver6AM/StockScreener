@@ -43,13 +43,15 @@
 
 ## Phase 2: Fundamentals + filings
 
-- [ ] EDGAR client (company facts XBRL, submissions, Form 4); CIK ↔ ticker mapping, including interlisted Canadian companies (40-F/6-K)
-- [ ] Fallback fundamentals adapter for non-interlisted TSX companies, with a coverage flag
-- [ ] Point-in-time fundamentals (`period_end` + `filed_at`/`available_at`)
-- [ ] Metrics: growth, margins, FCF, leverage, ROE/ROIC, valuation ratios; percentiles vs. own history and peers
-- [ ] Earnings events (dates, surprise where available) and earnings calendar
-- [ ] Insider transactions (Form 4) signals
-- [ ] UI: fundamentals panel, insider activity, upcoming earnings
+- [x] EDGAR client (company facts XBRL, submissions, Form 4); CIK ↔ ticker mapping, including interlisted Canadian companies (40-F/6-K)
+- [x] Fallback fundamentals adapter for non-interlisted TSX companies, with a coverage flag
+- [x] Point-in-time fundamentals (`period_end` + `filed_at`/`available_at`)
+- [x] Metrics: growth, margins, FCF, leverage, ROE/ROIC, valuation ratios; percentiles vs. own history and peers
+- [x] Earnings events (dates, surprise where available) and earnings calendar
+- [x] Insider transactions (Form 4) signals
+- [x] UI: fundamentals panel, insider activity, upcoming earnings
+
+**Status:** built; 88 backend tests (synthetic SEC fixtures in the exact EDGAR formats, recorded Yahoo samples). Yahoo paths verified against live data. **SEC paths have not yet run against live SEC data** (needs `SEC_USER_AGENT`, which is set on the server); first live run happens on deployment. Insider trades: SEC filers only (Canadian SEDI data isn't freely available).
 
 **Done when:** each stock page shows fundamentals as they were known on any chosen date, and fundamental signals are stored.
 

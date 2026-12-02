@@ -141,6 +141,7 @@ Set at least:
 | `PG_SHARED_BUFFERS` | `6GB` |
 | `PG_EFFECTIVE_CACHE_SIZE` | `14GB` |
 | `PG_SHM_SIZE` | `7g` |
+| `SEC_USER_AGENT` | `StockScreener` followed by a space and your email, e.g. `StockScreener you@example.com`. The SEC requires a contact; without it, fundamentals for US-listed companies and insider trades are disabled |
 | `TIINGO_API_KEY` | Optional. A free key from tiingo.com makes Tiingo the primary US price source (Yahoo stays the fallback and covers TSX) |
 | `DISCORD_ADMIN_WEBHOOK_URL` | Optional: a Discord channel webhook for system warnings (**Channel settings → Integrations → Webhooks → New webhook → Copy URL**) |
 
@@ -164,7 +165,7 @@ With Tailscale on, open **`http://100.x.y.z:8501`** (your server's Tailscale IP)
 
 The **System status** page should show Database, Redis and Background worker as **OK**.
 
-**First data load:** on its first start the worker automatically loads the S&P 500 and S&P/TSX 60 lists, USD/CAD rates and 10 years of daily prices for about 560 stocks, then computes signals. This takes roughly 15–30 minutes; progress shows under **Market data** and **Background jobs** on the status page. After that, prices update every weekday at 18:15 Toronto time. To run it by hand: `docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener data bootstrap`. The utilization verdict appears after about a day of samples.
+**First data load:** on its first start the worker automatically loads the S&P 500 and S&P/TSX 60 lists, USD/CAD rates and 10 years of daily prices for about 560 stocks, then computes signals. This takes roughly 15–30 minutes; progress shows under **Market data** and **Background jobs** on the status page. Fundamentals follow: SEC financials, insider trades (past year) and earnings releases, then earnings dates/estimates from Yahoo. Allow 1–3 hours for this one-time load; it runs in the background and the app is usable meanwhile. After that, prices update every weekday at 18:15 Toronto time, SEC filings every evening at 19:30, and earnings dates every Saturday morning. To run it by hand: `docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener data bootstrap`. The utilization verdict appears after about a day of samples.
 
 **Adding your wife or brother-in-law later:** invite them to your tailnet from the Tailscale admin console (or share just this machine with them), then create an app login for each: `... exec api stockscreener create-user` (without `--admin`).
 
@@ -194,6 +195,14 @@ $C exec -T db psql -U stockscreener -d stockscreener -c "CREATE EXTENSION IF NOT
 $C exec -T db pg_restore -U stockscreener -d stockscreener --no-owner < backups/<file>.dump
 $C exec -T db psql -U stockscreener -d stockscreener -c "SELECT timescaledb_post_restore()"
 $C start api worker ui
+```
+
+### Adding or changing the SEC contact later
+
+```bash
+cd ~/stockscreener && nano .env      # set: SEC_USER_AGENT=StockScreener you@example.com
+grep ^SEC_USER_AGENT .env            # should print the line once
+bash infra/oracle/deploy.sh
 ```
 
 ## 10. Day-to-day

@@ -27,7 +27,12 @@ RUN if [ "$INSTALL_FINBERT" = "1" ]; then \
     fi
 
 COPY backend/ ./
-RUN uv sync --frozen --no-dev
+# --inexact keeps torch/transformers (installed above, outside uv.lock): a plain
+# `uv sync` removes every package the lockfile doesn't list.
+RUN uv sync --frozen --no-dev --inexact
+RUN if [ "$INSTALL_FINBERT" = "1" ]; then \
+      python -c "import torch, transformers; print('FinBERT deps OK', torch.__version__)"; \
+    fi
 
 RUN useradd --create-home --uid 1000 app && mkdir -p /home/app/.cache/huggingface \
     && chown -R app /home/app/.cache

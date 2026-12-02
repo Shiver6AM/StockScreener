@@ -7,7 +7,12 @@ from typing import Any
 from sqlalchemy import func, select
 
 from stockscreener.config import get_settings
-from stockscreener.constants import IDLE_WARNING_SENT_KEY, WORKER_HEARTBEAT_KEY
+from stockscreener.constants import (
+    BOOTSTRAP_LOCK_KEY,
+    BOOTSTRAP_LOCK_SECONDS,
+    IDLE_WARNING_SENT_KEY,
+    WORKER_HEARTBEAT_KEY,
+)
 from stockscreener.db.models import PriceBar, Security, UniverseMember
 from stockscreener.db.session import get_sessionmaker
 from stockscreener.ingestion.fundamental_signals import compute_fundamental_signals
@@ -134,8 +139,22 @@ async def backfill_security(ctx: dict[str, Any], security_id: int) -> dict[str, 
 
 
 async def bootstrap(ctx: dict[str, Any]) -> dict[str, Any]:
-    """First-run setup: load stock lists, FX and price history if the database is empty.
-    Safe to run any time; it does nothing once data exists."""
+    """First-run setup: load whatever is missing (stock lists, FX, prices, fundamentals).
+    Runs on every worker start; does nothing once data exists. A Redis lock stops two copies
+    running at once (e.g. after quick restarts). From the CLI (no Redis in ctx) it just runs."""
+    redis = ctx.get("redis")
+    if redis is not None:
+        got = await redis.set(BOOTSTRAP_LOCK_KEY, "1", ex=BOOTSTRAP_LOCK_SECONDS, nx=True)
+        if not got:
+            return {"skipped": "another bootstrap is already running"}
+    try:
+        return await _bootstrap(ctx)
+    finally:
+        if redis is not None:
+            await redis.delete(BOOTSTRAP_LOCK_KEY)
+
+
+async def _bootstrap(ctx: dict[str, Any]) -> dict[str, Any]:
     async with get_sessionmaker()() as db:
         members = await db.scalar(select(func.count()).select_from(UniverseMember))
         bars = await db.scalar(select(func.count()).select_from(PriceBar))

@@ -421,7 +421,80 @@ def _up() -> list[tuple[float, float, float, float]]:
     return [(15, 16.4, 14.8, 16.2), (16.2, 17.6, 16, 17.4)]
 
 
+def score_waterfall() -> go.Figure:
+    labels = [
+        "Neutral start",
+        "Price above 200-day average",
+        "Analyst upgrade (news)",
+        "Revenue growth",
+        "RSI (14)",
+        "Debt to equity",
+        "Score",
+    ]
+    values = [50, 7.5, 5.0, 4.0, 2.5, -3.0, 0]
+    measures = ["absolute", "relative", "relative", "relative", "relative", "relative", "total"]
+    fig = go.Figure(
+        go.Waterfall(
+            orientation="h",
+            y=labels,
+            x=values,
+            measure=measures,
+            increasing={"marker": {"color": UP}},
+            decreasing={"marker": {"color": DOWN}},
+            totals={"marker": {"color": BLUE}},
+            text=["50", "+7.5", "+5.0", "+4.0", "+2.5", "-3.0", "66"],
+            textposition="outside",
+            connector={"line": {"color": GREY}},
+        )
+    )
+    _layout(fig, 290, "From neutral (50) to the score: each bar is one signal's push")
+    fig.update_yaxes(autorange="reversed", showticklabels=True, showgrid=False)
+    fig.update_xaxes(range=[40, 75], showticklabels=True, tickvals=[50, 58, 70])
+    fig.update_layout(showlegend=False, margin={"l": 10, "r": 40, "t": 44, "b": 10})
+    return fig
+
+
+def score_history_bands() -> go.Figure:
+    n = 120
+    score = [50 + 18 * math.sin(i / 14) + 6 * math.sin(i / 4) for i in range(n)]
+    fig = go.Figure()
+    for lo, hi, color in (
+        (70, 100, UP),
+        (58, 70, "#4ade80"),
+        (42, 58, GREY),
+        (30, 42, "#f87171"),
+        (0, 30, DOWN),
+    ):
+        fig.add_hrect(y0=lo, y1=hi, fillcolor=color, opacity=0.12, line_width=0)
+    fig.add_trace(go.Scatter(y=score, name="Score", line={"color": BLUE, "width": 2}))
+    _layout(fig, 260, "Score over time, with the rating bands behind it")
+    fig.update_yaxes(range=[0, 100], showticklabels=True, tickvals=[30, 42, 58, 70])
+    peak = max(range(n), key=lambda i: score[i])
+    _note(fig, peak, score[peak], "Into the Strong Buy band", ax=60, ay=-10)
+    low = min(range(n), key=lambda i: score[i])
+    _note(fig, low, score[low], "Sell band", ax=60, ay=10)
+    for y, label in (
+        (85, "Strong Buy"),
+        (64, "Buy"),
+        (50, "Hold"),
+        (36, "Sell"),
+        (15, "Strong Sell"),
+    ):
+        fig.add_annotation(
+            x=n - 1,
+            y=y,
+            text=label,
+            showarrow=False,
+            xanchor="right",
+            font={"size": 11, "color": "#475569"},
+        )
+    fig.update_layout(showlegend=False)
+    return fig
+
+
 VISUALS: dict[str, Callable[[], go.Figure]] = {
+    "score_waterfall": score_waterfall,
+    "score_history_bands": score_history_bands,
     "candle_anatomy": candle_anatomy,
     "trend_averages": trend_with_averages,
     "golden_cross": golden_cross,

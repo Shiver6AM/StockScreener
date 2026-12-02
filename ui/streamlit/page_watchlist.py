@@ -2,19 +2,25 @@
 
 from typing import Any
 
-from common import call, fmt_num, fmt_pct, open_stock
+from common import DISCLAIMER, call, fmt_num, fmt_pct, open_stock, profile_picker, rating_text
 
 import streamlit as st
 
 
-def _row(item: dict[str, Any]) -> dict[str, Any]:
+def _row(item: dict[str, Any], score: dict[str, Any] | None = None) -> dict[str, Any]:
     s = item["signals"]
     sma200 = s.get("trend.price_vs_sma200")
     vs200 = (item["last_close"] / sma200 - 1) * 100 if (sma200 and item["last_close"]) else None
     pos = s.get("range.pos52w")
+    sc = score or {}
     return {
         "Symbol": item["symbol"],
         "Name": item["name"],
+        "Rating": rating_text(sc["rating"]) if sc.get("rating") else "",
+        "Score": sc.get("composite"),
+        "Conf.": sc.get("confidence"),
+        "1-week Δ": sc.get("change_1w"),
+        "Top driver": sc.get("top_driver") or "",
         "Last": item["last_close"],
         "Ccy": item["currency"],
         "1-day %": item["change_1d_pct"],
@@ -86,7 +92,10 @@ def watchlist_page() -> None:
     if not items:
         st.info("This list is empty. Add a ticker above to get started.")
         return
-    rows = [_row(i) for i in items]
+    profile = profile_picker("watchlist_profile")
+    scores = call(lambda c: c.watchlist_scores(wl_id, profile["id"] if profile else None))
+    by_symbol = {r["symbol"]: r for r in (scores or {}).get("rows", [])}
+    rows = [_row(i, by_symbol.get(i["symbol"])) for i in items]
     event = st.dataframe(
         rows,
         use_container_width=True,
@@ -94,6 +103,18 @@ def watchlist_page() -> None:
         on_select="rerun",
         selection_mode="single-row",
         column_config={
+            "Score": st.column_config.ProgressColumn(
+                min_value=0,
+                max_value=100,
+                format="%.0f",
+                help="Composite score 0-100 under the chosen model (50 = neutral)",
+            ),
+            "Conf.": st.column_config.NumberColumn(
+                format="%d", help="Confidence 0-100: how much data, and how much it agrees"
+            ),
+            "1-week Δ": st.column_config.NumberColumn(
+                format="%+.1f", help="Change in the score over the last 5 sessions"
+            ),
             "Last": st.column_config.NumberColumn(format="%.2f"),
             "1-day %": st.column_config.NumberColumn(format="%+.2f%%"),
             "RSI 14": st.column_config.NumberColumn(format="%.0f"),
@@ -125,6 +146,7 @@ def watchlist_page() -> None:
             st.rerun()
     else:
         st.caption("Select a row to open its chart or remove it.")
+    st.caption(DISCLAIMER)
     if any(i["status"] == "loading" for i in items) and st.button("Refresh"):
         st.rerun()
 

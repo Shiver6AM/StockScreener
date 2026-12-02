@@ -38,3 +38,36 @@ def fmt_num(v: Any, digits: int = 2) -> str:
 def open_stock(symbol: str) -> None:
     st.session_state["symbol"] = symbol
     st.query_params["symbol"] = symbol
+
+
+RATING_ICONS = {
+    "Strong Buy": "🟢🟢",
+    "Buy": "🟢",
+    "Hold": "⚪",
+    "Sell": "🔴",
+    "Strong Sell": "🔴🔴",
+}
+
+
+def rating_text(rating: str) -> str:
+    return f"{RATING_ICONS.get(rating, '')} {rating}".strip()
+
+
+def profile_picker(key: str, label: str = "Model") -> dict[str, Any] | None:
+    """Choose a scoring model; the choice is shared across pages for this session."""
+    models = call(lambda c: c.models()) or []
+    if not models:
+        return None
+    ids = [m["id"] for m in models]
+    current = st.session_state.get("profile_id")
+    index = ids.index(current) if current in ids else 0
+    chosen = st.selectbox(
+        label,
+        models,
+        index=index,
+        key=key,
+        format_func=lambda m: f"{m['name']} (v{m['version']})",
+        help="Which scoring model to use. Edit models on the Models page.",
+    )
+    st.session_state["profile_id"] = chosen["id"]
+    return dict(chosen)

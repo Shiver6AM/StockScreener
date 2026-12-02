@@ -231,6 +231,28 @@ def earnings_insights(data: dict[str, Any] | None) -> list[str]:
     return notes
 
 
+def score_insights(res: dict[str, Any] | None) -> list[str]:
+    if not res:
+        return []
+    notes = [
+        f"Score **{res['composite']:.0f}** → **{res['rating']}**, confidence "
+        f"**{res['confidence']}/100** (model: {res['profile']['name']})."
+    ]
+    cats = [c for c in res.get("categories", []) if c["score"] is not None]
+    if cats:
+        top = max(cats, key=lambda c: abs(c["points"]))
+        notes.append(
+            f"The biggest push comes from **{top['label'].lower()}** ({top['points']:+.1f} points)."
+        )
+    missing = [c["label"].lower() for c in res.get("categories", []) if c["score"] is None]
+    if missing:
+        notes.append(f"No recent data for: {', '.join(missing)}. That lowers the confidence.")
+    if res.get("contributions"):
+        c = res["contributions"][0]
+        notes.append(f"Largest single signal: **{c['label']}** ({c['points']:+.1f} points).")
+    return notes
+
+
 # --- UI ---------------------------------------------------------------------------------
 
 

@@ -19,6 +19,7 @@ from stockscreener.workers.jobs import (
     heartbeat,
     news_ingest,
     resource_monitor,
+    score_universe_job,
     sec_daily,
     signals_all,
     sync_universes,
@@ -51,6 +52,7 @@ class WorkerSettings:
         news_ingest,
         sec_daily,
         yahoo_fundamentals,
+        score_universe_job,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(heartbeat, second=0, run_at_startup=True),  # every minute
@@ -64,6 +66,9 @@ class WorkerSettings:
         # News every 30 minutes, 06:05-22:35 Toronto time
         cron(news_ingest, hour=set(range(6, 23)), minute={5, 35}, timeout=1800),
         cron(yahoo_fundamentals, weekday=5, hour=7, minute=20, timeout=4 * 3600),  # Saturdays
+        # Scores after the evening price/signal/SEC updates, and after Saturday's fundamentals
+        cron(score_universe_job, weekday=WEEKDAYS, hour=21, minute=45, timeout=2 * 3600),
+        cron(score_universe_job, weekday=5, hour=11, minute=40, timeout=2 * 3600),
     ]
     on_startup = on_startup
     max_jobs = 4

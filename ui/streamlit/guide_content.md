@@ -309,6 +309,135 @@ mood of the previous three days, day by day.
 - Smaller (especially Canadian) companies get less coverage. You can add sources on the **News
   sources** page.
 
+<!-- section: score.overview | title: The rating -->
+### What you're looking at
+One number from 0 to 100 that sums up **everything the app tracks about this stock**: the chart,
+the company's finances and the news. 50 means the evidence is balanced. Above 50 it leans
+positive, below 50 negative. This number is called the *composite score*.
+
+The score is turned into a label, the *rating*: Strong Sell, Sell, Hold, Buy or Strong Buy.
+
+[[visual:score_history_bands]]
+
+### How to read it
+- The **model** decides how much each kind of evidence counts. The app starts you with two:
+  - **Swing** (days to weeks) leans on the chart and recent news.
+  - **Long-term** (about 18 months) leans on the company's finances.
+  - You can change either, or make your own, on the **Models** page.
+- **Confidence** (0 to 100) says how much to trust the score. It's high when most of the data
+  is there and the different kinds of evidence point the same way. It's low when data is
+  missing (for example, no recent news) or when the chart says one thing and the finances
+  another.
+- Under the rating you may see a warning such as "Earnings in 2 days: Buy held back to Hold".
+  These come from the model's *rules*, which can hold a rating back to Hold whatever the
+  score says.
+- The change shown next to the score is how far it moved over the last week.
+
+### What to look for
+- **A high score with high confidence**: many independent signs agree.
+- **A rating that has just changed**, especially from Hold to Buy or Sell.
+- **Which category drives it.** A Buy carried only by one strong news day is weaker than one
+  backed by the trend and the finances together.
+
+### Watch out for
+- It's a summary of past and present data, **not a forecast**. Nothing here knows the future.
+- A stock with little data (new listings, small Canadian companies) can get an extreme score
+  from a few readings. The confidence number warns you about this.
+- Personal research tool, not investment advice.
+
+<!-- section: score.breakdown | title: What moved the score -->
+### What you're looking at
+The chart starts at **50 (neutral)**. Each bar is one signal **pushing the score up (green) or
+down (red)**, by the number of points shown. The last bar is the final score. This kind of chart
+is called a *waterfall*.
+
+[[visual:score_waterfall]]
+
+### How to read it
+- The longest bars matter most. Small signals are grouped together at the bottom.
+- A signal's push depends on two things: **how strong it is right now** (from −1 to +1) and
+  **how much the model lets it count** (its *weight*).
+- One-off events, like a breakout or an analyst upgrade, **fade over time**. The model sets how
+  fast. How long it takes to lose half its push is called its *half-life*.
+- Open **Evidence** to see what's behind each bar: the actual articles, events and readings.
+
+### What to look for
+- **Several categories pushing the same way** (chart, finances and news all green).
+- **One huge bar**: check its evidence. If it's a single headline, be sceptical.
+
+### Watch out for
+- Points add up exactly to the score, but each one depends on the model's weights. Change a
+  weight on the Models page and the bars change.
+- Missing data doesn't count as bad: it's left out, which lowers the confidence instead.
+
+<!-- section: score.history | title: Score history -->
+### What you're looking at
+The **blue line is the score** on each past trading day, and the grey line is the price. The
+coloured bands behind show where each rating starts.
+
+[[visual:score_history_bands]]
+
+### How to read it
+- Each day's score uses **only data that was public by that day's close**, so it shows what the
+  app would really have said at the time. Using later data by mistake is called *look-ahead
+  bias*; the app is built and tested to avoid it.
+- Compare the line with the price: did rising scores come before rising prices for this stock?
+
+### What to look for
+- **Turning points**: the score crossing into a new band.
+- **Scores that led the price**, which suggest the model suits this stock.
+
+### Watch out for
+- News history only starts when the app began collecting it, so older points lean on the chart
+  and finances alone.
+- A good past match is not proof it will keep working. Backtests (coming next) test this
+  properly across many stocks.
+
+<!-- section: models.editor | title: Editing a model -->
+### What you're looking at
+The model's **settings**: how much each kind of evidence counts, how fast old events fade, where
+the ratings start, and the rules that can hold a rating back.
+
+### How to read it
+- Weights are **relative** at each level. Categories are compared with each other, then groups
+  inside a category, then signals inside a group. A weight of 0 switches something off.
+- **Half-life** (days): how long an event or news item takes to lose half its push. Short
+  half-lives suit swing trading; long ones suit long-term investing.
+- **Cut-offs** decide which scores count as Buy, Sell and so on.
+- **Rules**:
+  - *Earnings blackout*: no Buy within this many days of an earnings report.
+  - *Minimum trading value*: thinly traded stocks are rated Hold.
+  - *Minimum confidence*: low-confidence scores are rated Hold.
+- **News sources and authors**: boost or mute them for this model only. Admins set the
+  default weights for everyone on the News sources page.
+
+### What to look for
+- The **preview** table shows how your watchlist would score with the unsaved settings, next to
+  the saved ones. Use it to see the effect of a change before saving.
+
+### Watch out for
+- Tuning weights until past winners look good is called *overfitting*. A model that explains the
+  past perfectly often predicts the future badly. Keep changes few and reasoned.
+- Saving never overwrites: it creates a new version, and you can roll back at any time.
+
+<!-- section: screener | title: Screener -->
+### What you're looking at
+Every tracked stock (S&P 500, S&P/TSX 60 and your watchlists) ranked by its score under the
+chosen model. Scores are updated each evening after the day's data comes in, and soon after you
+save a model.
+
+### How to read it
+- Filter by rating, minimum confidence, sector or index to narrow the list.
+- **Top driver** is the single biggest push behind each score.
+
+### What to look for
+- High scores with high confidence, then open the stock to check the evidence.
+
+### Watch out for
+- A screen is a starting point for research, not a list of trades.
+- Scores are from the last evening update. The stock page shows the live score, including news
+  since the close.
+
 <!-- term: moving_averages | title: Moving averages (SMA, EMA) | group: Trend | covers: ind:sma_20, ind:sma_50, ind:sma_200, ind:ema_12, ind:ema_26, signal:trend.price_vs_sma200, signal:trend.sma50_vs_sma200 -->
 The average closing price over the last 20, 50 or 200 trading days, redrawn every day so it
 "moves" with the price. It smooths out daily noise to show the direction. A *simple* average
@@ -538,3 +667,26 @@ investigations, leadership changes, layoffs, new share sales (*offerings*, which
 shareholders), bankruptcy risk and product recalls. Hopeful or warning events become signals on
 the day they're published; neutral ones (takeovers, leadership changes, layoffs) are shown as
 labels only.
+
+<!-- term: composite_score | title: Composite score and rating | group: Rating | covers: score:composite, score:rating -->
+One number from 0 to 100 that combines the chart, the company's finances and the news, using the
+weights of the chosen model. 50 is neutral. The model's cut-offs turn it into a rating: Strong
+Sell, Sell, Hold, Buy or Strong Buy. Rules can hold a rating back to Hold (for example, right
+before earnings).
+
+<!-- term: confidence | title: Confidence | group: Rating | covers: score:confidence, score:coverage, score:agreement -->
+How much to trust a score, from 0 to 100. It goes up when most of the model's data is present
+(*coverage*) and when the categories point the same way (*agreement*).
+
+<!-- term: half_life | title: Half-life (fading) | group: Rating | covers: score:half_life -->
+How many days a one-off event or news story takes to lose half its effect on the score. After
+two half-lives it has a quarter of its effect, and so on.
+
+<!-- term: model_profile | title: Model (profile and version) | group: Rating | covers: score:model, score:version -->
+A saved set of weights, half-lives, cut-offs and rules. Each save creates a new numbered
+version; old versions are kept so you can compare or roll back. Each person has their own models.
+
+<!-- term: look_ahead_bias | title: Look-ahead bias | group: Rating | covers: score:look_ahead -->
+Accidentally using information that wasn't public yet when judging a past day, which makes past
+results look far better than they could really have been. The app only lets the scoring code see
+data by the time it was published.

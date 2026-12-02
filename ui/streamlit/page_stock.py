@@ -1,10 +1,11 @@
 """Stock page: interactive chart with indicators and detected events, plus signals."""
 
 from charts import build_chart
-from common import call, fmt_num, fmt_pct, open_stock
+from common import call, fmt_num, fmt_pct, open_stock, profile_picker
 from guide import chart_insights, guide_button, signal_insights
 from page_fundamentals import earnings_section, fundamentals_section, insiders_section
 from page_news import news_section
+from page_score import score_section, score_summary
 
 import streamlit as st
 
@@ -66,26 +67,40 @@ def stock_page() -> None:
     if info["last_close"] is None:
         st.info("Price history is still loading. Check back in a minute.")
         return
-    m = st.columns(3)
+    m = st.columns([2, 2, 3])
     m[0].metric(
         f"Close {info['last_date']}",
         f"{fmt_num(info['last_close'])} {info['currency']}",
         fmt_pct(info["change_1d_pct"], 2),
     )
     m[1].metric("History", f"{info['history_days']:,} days")
+    with m[2]:
+        profile = profile_picker("stock_profile")
+    profile_id = profile["id"] if profile else None
+    score = score_summary(symbol, profile_id)
 
     tabs = st.tabs(
-        ["📈 Chart & technicals", "📊 Fundamentals", "📰 News", "👤 Insiders", "📅 Earnings"]
+        [
+            "🎯 Rating",
+            "📈 Chart & technicals",
+            "📊 Fundamentals",
+            "📰 News",
+            "👤 Insiders",
+            "📅 Earnings",
+        ]
     )
     with tabs[0]:
-        technicals_section(symbol)
+        if score:
+            score_section(symbol, score, profile_id)
     with tabs[1]:
-        fundamentals_section(symbol)
+        technicals_section(symbol)
     with tabs[2]:
-        news_section(symbol)
+        fundamentals_section(symbol)
     with tabs[3]:
-        insiders_section(symbol)
+        news_section(symbol)
     with tabs[4]:
+        insiders_section(symbol)
+    with tabs[5]:
         earnings_section(symbol)
 
 

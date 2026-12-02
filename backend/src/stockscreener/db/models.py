@@ -416,3 +416,59 @@ class NewsItemLink(Base):
     )
     relevance: Mapped[float] = mapped_column(Float)  # 0..1
     method: Mapped[str] = mapped_column(String(16))  # provider|cashtag|exchange|name
+
+
+class ModelProfile(Base):
+    """A user's named scoring model. Its settings live in versions (never overwritten)."""
+
+    __tablename__ = "model_profiles"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_model_profiles_user_id_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    horizon: Mapped[str] = mapped_column(String(16))  # swing | long_term | custom
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    archived: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ModelVersion(Base):
+    """One saved version of a profile's ModelConfig. Rows are only ever added."""
+
+    __tablename__ = "model_versions"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "version", name="uq_model_versions_profile_id_version"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="CASCADE"), index=True
+    )
+    version: Mapped[int] = mapped_column(Integer)
+    config: Mapped[dict[str, object]] = mapped_column(JSONB)
+    note: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Score(Base):
+    """A stored composite score for (model version, security, session) (hypertable)."""
+
+    __tablename__ = "scores"
+    __table_args__ = (Index("ix_scores_model_version_id_date", "model_version_id", "date"),)
+
+    model_version_id: Mapped[int] = mapped_column(
+        ForeignKey("model_versions.id", ondelete="CASCADE"), primary_key=True
+    )
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    composite: Mapped[float] = mapped_column(Float)
+    rating: Mapped[str] = mapped_column(String(12))
+    confidence: Mapped[int] = mapped_column(Integer)
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    summary: Mapped[dict[str, object] | None] = mapped_column(JSONB)  # categories, top drivers
+    computed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

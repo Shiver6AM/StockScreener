@@ -270,3 +270,12 @@ async def news_ingest(ctx: dict[str, Any]) -> dict[str, Any]:
         job.details["signals_written"] = await compute_news_signals(db, ids)
         job.details["securities_with_news"] = len(ids)
         return job.details
+
+
+async def score_universe_job(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Store every active model's score for all tracked stocks (screener, score changes)."""
+    from stockscreener.scoring.service import score_universe
+
+    async with track_job("score_universe") as job, get_sessionmaker()() as db:
+        job.details.update(await score_universe(db, await tracked_securities(db)))
+        return job.details

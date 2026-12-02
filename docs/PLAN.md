@@ -150,6 +150,20 @@ Items requested by the owner. Pick up between phases or alongside a related phas
 
 - [x] Server-side timer (every 5 min) deploys new commits on `main` once their GitHub checks pass; result posted to the admin Discord webhook; failed commits skipped until a newer one; shared lock with `deploy.sh`.
 
+### B3. Intraday prices for day trading *(requested 2026-12-02, not scheduled)*
+
+**Goal:** minute-level prices and alerts for the stocks being actively watched. Original scope was swing + long-term; this adds a day-trading view.
+
+Free-data limits: real-time US is free only for a single exchange (IEX) or with a 15-minute delay for the full feed; real-time TSX is essentially never free (IBKR market data, paid, needs owner approval). Free 1-minute history is days to weeks deep, so intraday backtests need us to collect our own history first.
+
+- [ ] **Step 1 (free):** 5-minute bars from Yahoo for watchlist stocks during market hours (US near real-time, TSX ~15 min delayed); `intraday_bars` hypertable with compression, ~30 days raw + longer 5-min aggregates; starts building our own history
+- [ ] Intraday indicators: VWAP, opening-range breakout, relative volume (vs same time of day), pre-market gap, intraday support/resistance; glossary + guide entries
+- [ ] Intraday chart on the stock page; Discord alerts on intraday events (needs the Phase 7 alert engine, or a minimal version of it)
+- [ ] News every 5 minutes for watchlist stocks during market hours
+- [ ] **Step 2:** real-time US stream (Alpaca IEX free feed or Finnhub websocket; free key) behind the provider interface
+- [ ] **Step 3:** real-time TSX via IBKR market data (with Phase 8; paid, owner approval)
+- [ ] Point-in-time: a bar is available at its close; intraday signals stay out of the daily `score()` unless a profile opts in
+
 ## Working agreements
 
 - Small PRs/commits per task, with tests. Update docs when behaviour changes.

@@ -225,6 +225,30 @@ The next expected earnings date and analyst estimates, and past results versus e
 - Estimates can be "managed" lower so companies beat them; the size and trend of surprises
   matter more than a single beat.
 
+<!-- section: news | title: News -->
+### What it shows
+Headlines about this stock from financial news feeds and Yahoo Finance, newest first, each with
+a **sentiment** score from −1 (negative) to +1 (positive). The bar chart shows the average
+sentiment of the previous 3 days, day by day.
+
+### How to read it
+- Sentiment is scored automatically from the headline and summary by a finance-trained language
+  model (FinBERT). It reads tone, not facts, and can misread sarcasm or complex stories.
+- Tags such as `Earnings beat` or `Analyst downgrade` are detected from the headline wording.
+- **Duplicates** (the same story syndicated across sites) are hidden and counted once.
+- Stories mentioning many companies (market wraps) count less for each of them.
+
+### Signals to watch for
+- A **shift in tone**: sentiment turning from negative to positive (or the reverse) over days.
+- **Unusual attention** (much more news than normal) together with clear sentiment.
+- Concrete events: guidance changes, upgrades/downgrades, regulatory decisions.
+
+### Pitfalls
+- News often follows the price move rather than leading it.
+- Headlines can be sensational; one story is weak evidence on its own.
+- Coverage depends on the configured sources (see **News sources**); smaller Canadian companies
+  get less coverage.
+
 <!-- term: moving_averages | title: Moving averages (SMA, EMA) | group: Trend | covers: ind:sma_20, ind:sma_50, ind:sma_200, ind:ema_12, ind:ema_26, signal:trend.price_vs_sma200, signal:trend.sma50_vs_sma200 -->
 The average closing price over a number of days. Simple averages (SMA) weigh each day equally;
 exponential averages (EMA) weigh recent days more. Price above a rising 200-day SMA is the
@@ -377,3 +401,20 @@ two or more insiders buying within 30 days.
 <!-- term: earnings_surprise | title: Earnings surprise | group: Earnings | covers: event:earnings_surprise -->
 How much reported EPS beat or missed the average analyst estimate, in percent. A 10% beat scores
 +1 on the announcement date.
+
+<!-- term: news_sentiment | title: News sentiment (3 and 14 days) | group: News | covers: signal:news.sentiment_3d, signal:news.sentiment_14d -->
+The weighted average sentiment (−1 to +1) of news about the stock published in the last 3 or 14
+days. Each story counts by how central the stock is to it, the source's and author's weights, and
+the model's confidence. Only stories published before each day's close count for that day.
+
+<!-- term: news_buzz | title: News attention (buzz) | group: News | covers: signal:news.buzz -->
+The number of stories in the last 3 days compared with the stock's normal pace over the previous
+month (1.0 = normal). High attention amplifies the direction of the current sentiment; with
+neutral sentiment it scores 0.
+
+<!-- term: news_events | title: News events | group: News | covers: event:news_earnings_beat, event:news_earnings_miss, event:news_guidance_raise, event:news_guidance_cut, event:news_upgrade, event:news_downgrade, event:news_price_target_raise, event:news_price_target_cut, event:news_buyback, event:news_dividend_raise, event:news_dividend_cut, event:news_acquisition, event:news_regulatory_approval, event:news_regulatory_setback, event:news_lawsuit, event:news_executive_change, event:news_layoffs, event:news_offering, event:news_bankruptcy, event:news_recall -->
+Events detected from headline wording: earnings beats/misses, guidance raised/cut, analyst
+upgrades/downgrades and price-target changes, buybacks, dividend changes, M&A, regulatory
+approvals/setbacks, lawsuits and investigations, executive changes, layoffs, share offerings,
+bankruptcy risk and recalls. Directional ones (e.g. upgrade +, downgrade −) become signals on the
+day they're published; neutral ones (M&A, executive changes, layoffs) are shown as tags only.

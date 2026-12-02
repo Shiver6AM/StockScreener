@@ -22,6 +22,7 @@ x-backend: &backend
     TIINGO_API_KEY: ${TIINGO_API_KEY:-}
     PRICE_HISTORY_YEARS: ${PRICE_HISTORY_YEARS:-10}
     SEC_USER_AGENT: ${SEC_USER_AGENT:-}
+    NEWS_SENTIMENT_MODEL: ${NEWS_SENTIMENT_MODEL:-finbert}
   depends_on:
     db:
       condition: service_healthy
@@ -88,6 +89,8 @@ services:
       migrate:
         condition: service_completed_successfully
     command: ["arq", "stockscreener.workers.settings.WorkerSettings"]
+    volumes:
+      - hfcache:/home/app/.cache/huggingface  # FinBERT model, downloaded once
 
   ui:
     build:
@@ -106,3 +109,4 @@ services:
 volumes:
   pgdata:
   redisdata:
+  hfcache:

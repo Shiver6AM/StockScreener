@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from stockscreener.config import get_settings
 from stockscreener.constants import IDLE_WARNING_SENT_KEY, WORKER_HEARTBEAT_KEY
-from stockscreener.db.models import PriceBar, Security, UniverseMember
+from stockscreener.db.models import NewsItem, PriceBar, Security, UniverseMember
 from stockscreener.db.session import get_sessionmaker
 from stockscreener.ingestion.fundamental_signals import compute_fundamental_signals
 from stockscreener.ingestion.fundamentals import (
@@ -19,6 +19,8 @@ from stockscreener.ingestion.fundamentals import (
     update_yahoo_statements,
 )
 from stockscreener.ingestion.fx import ingest_fx
+from stockscreener.ingestion.news import ingest_news, securities_with_recent_news
+from stockscreener.ingestion.news_signals import compute_news_signals
 from stockscreener.ingestion.prices import ingest_prices
 from stockscreener.ingestion.signals import compute_signals
 from stockscreener.ingestion.tracking import save_usage, track_job
@@ -151,6 +153,10 @@ async def bootstrap(ctx: dict[str, Any]) -> dict[str, Any]:
             .select_from(Security)
             .where(Security.fundamentals_checked_at.is_not(None))
         )
+    async with get_sessionmaker()() as db:
+        has_news = await db.scalar(select(func.count()).select_from(NewsItem))
+    if not has_news:
+        done["news_ingest"] = await news_ingest(ctx)
     if not checked:
         done["sec_daily"] = await sec_daily(ctx)
         done["yahoo_fundamentals"] = await yahoo_fundamentals(ctx)
@@ -221,3 +227,27 @@ async def yahoo_fundamentals(ctx: dict[str, Any]) -> dict[str, Any]:
         )
         job.details["signals_written"] = signals
     return job.details
+
+
+async def news_ingest(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Fetch news feeds and per-stock Yahoo news, then refresh news signals."""
+    async with track_job("news_ingest") as job, get_sessionmaker()() as db:
+        report = await ingest_news(db)
+        job.details.update(
+            new_items=report.new_items,
+            duplicates=report.duplicates,
+            links=report.links,
+            by_source=dict(report.fetched),
+            sentiment_model=report.sentiment_model,
+        )
+        if report.sentiment_model != get_settings().news_sentiment_model:
+            job.warn(
+                f"Sentiment model '{get_settings().news_sentiment_model}' unavailable; "
+                f"used '{report.sentiment_model}' instead"
+            )
+        for name, err in list(report.failures.items())[:50]:
+            job.warn(f"{name}: {err}")
+        ids = await securities_with_recent_news(db)
+        job.details["signals_written"] = await compute_news_signals(db, ids)
+        job.details["securities_with_news"] = len(ids)
+        return job.details

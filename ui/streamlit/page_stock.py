@@ -4,6 +4,7 @@ from charts import build_chart
 from common import call, fmt_num, fmt_pct, open_stock
 from guide import chart_insights, guide_button, signal_insights
 from page_fundamentals import earnings_section, fundamentals_section, insiders_section
+from page_news import news_section
 
 import streamlit as st
 
@@ -73,14 +74,18 @@ def stock_page() -> None:
     )
     m[1].metric("History", f"{info['history_days']:,} days")
 
-    tabs = st.tabs(["📈 Chart & technicals", "📊 Fundamentals", "👤 Insiders", "📅 Earnings"])
+    tabs = st.tabs(
+        ["📈 Chart & technicals", "📊 Fundamentals", "📰 News", "👤 Insiders", "📅 Earnings"]
+    )
     with tabs[0]:
         technicals_section(symbol)
     with tabs[1]:
         fundamentals_section(symbol)
     with tabs[2]:
-        insiders_section(symbol)
+        news_section(symbol)
     with tabs[3]:
+        insiders_section(symbol)
+    with tabs[4]:
         earnings_section(symbol)
 
 

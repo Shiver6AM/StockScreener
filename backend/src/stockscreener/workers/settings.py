@@ -17,6 +17,7 @@ from stockscreener.workers.jobs import (
     daily_fx,
     daily_prices,
     heartbeat,
+    news_ingest,
     resource_monitor,
     sec_daily,
     signals_all,
@@ -46,6 +47,7 @@ class WorkerSettings:
         daily_fx,
         backfill_security,
         bootstrap,
+        news_ingest,
         sec_daily,
         yahoo_fundamentals,
     ]
@@ -58,6 +60,8 @@ class WorkerSettings:
         # SEC runs every day: filings and Form 4s also arrive on weekends' Monday backlog,
         # and Sundays refresh the ticker->CIK mapping.
         cron(sec_daily, hour=19, minute=30, timeout=6 * 3600),
+        # News every 30 minutes, 06:05-22:35 Toronto time
+        cron(news_ingest, hour=set(range(6, 23)), minute={5, 35}, timeout=1800),
         cron(yahoo_fundamentals, weekday=5, hour=7, minute=20, timeout=4 * 3600),  # Saturdays
     ]
     on_startup = on_startup

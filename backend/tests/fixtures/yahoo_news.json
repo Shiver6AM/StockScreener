@@ -1,0 +1,9 @@
+[
+  {"id": "a1", "content": {"title": "Nvidia shares slump after guidance disappoints",
+    "summary": "The chipmaker lowered its outlook.", "pubDate": "2026-11-30T20:00:00Z",
+    "provider": {"displayName": "Reuters"}, "canonicalUrl": {"url": "https://finance.example.com/nvda-slump"},
+    "finance": {"stockTickers": [{"symbol": "NVDA"}]}}},
+  {"uuid": "b2", "title": "Older-format story about NVDA", "link": "https://finance.example.com/nvda-old",
+   "publisher": "Example Wire", "providerPublishTime": 1796083200, "relatedTickers": ["NVDA", "AMD"]},
+  {"id": "c3", "content": {"title": "No URL here"}}
+]

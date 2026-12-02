@@ -6,7 +6,7 @@ Personal stock research tool: news/social sentiment + technical + fundamental an
 
 ## Status
 
-Phases 0–2 are built (foundations; prices + technicals; fundamentals, insiders, earnings). The app runs on the owner's Oracle server. **Don't start a phase until the owner approves it.**
+Phases 0–3 are built (foundations; prices + technicals; fundamentals, insiders, earnings; news + sentiment), plus B1 guidance pop-ups/glossary. The app runs on the owner's Oracle server. **Don't start a phase until the owner approves it.**
 
 ## Stack
 
@@ -29,7 +29,7 @@ TEST_REDIS_URL=redis://localhost:6380/0 uv run pytest   # + integration (DB is W
 uv run alembic upgrade head                   # migrations (uses DATABASE_URL)
 uv run alembic revision -m "..."              # new migration; then edit by hand, keep models in sync
 uv run stockscreener --help                   # admin CLI (create-user, list-users, db-check)
-uv run stockscreener data bootstrap|universes|prices|fx|signals|sec|yahoo-fundamentals   # run data jobs now
+uv run stockscreener data bootstrap|universes|prices|fx|signals|sec|yahoo-fundamentals|news   # run data jobs now
 
 # UI (from ui/)
 uv sync && uv run streamlit run streamlit/app.py   # needs API_BASE_URL (default http://localhost:8000)
@@ -47,6 +47,8 @@ The look-ahead-bias suite (`tests/lookahead`) arrives with scoring (Phase 4) and
 - Securities store symbols without suffix plus `market` (`RY` + `TSX`); show them with `display_symbol` (`RY.TO`).
 - Fundamentals: `providers/sec.py` (EDGAR; needs `SEC_USER_AGENT`), `providers/yahoo_fundamentals.py`, `fundamentals/` (concepts, facts = point-in-time extraction, metrics = TTM snapshots + daily valuation, signals, form4, mapping = CIK matching). Facts keep every published version with `available_at` (EDGAR acceptance time, read as US Eastern = conservative). Never use facts without filtering on `available_at`.
 - The privacy hook blocks putting the owner's email into commands; SEC live tests need `SEC_USER_AGENT` set by the owner (cloud sessions can't use `!`). Use the fixtures in `tests/fixtures/sec_*` (synthetic, EDGAR format).
+- News: `news/` (feeds parsing, linking, dedup, events, sentiment = FinBERT with lexicon fallback, signals), `providers/news.py`, `ingestion/news.py` + `news_signals.py`, `api/routers/news.py`. Sources are a shared registry edited by admins. FinBERT is installed in the Docker image (CPU torch, build arg `INSTALL_FINBERT`), not in `uv.lock`.
+- Guide/glossary text lives in `ui/streamlit/guide_content.md`; `tests/unit/test_guide_coverage.py` fails if any indicator/event/signal/metric lacks a glossary entry, so add one with every new signal.
 - Signals: continuous (last ~400 days) + events (full history), score −1..+1, `available_at` = session close. Writes are incremental; pass `full_ids` after a price re-fetch.
 - Tests use recorded fixtures in `tests/fixtures/` (yfinance CSVs, Bank of Canada JSON, trimmed Wikipedia tables) and `tests/helpers.FakePriceProvider`. No live calls in tests.
 - `infra/`: Compose stack, Dockerfiles (multi-arch), `oracle/` deploy guide and scripts (incl. `retry-create.sh`).

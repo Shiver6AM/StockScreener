@@ -41,6 +41,10 @@ class Settings(BaseSettings):
     sec_requests_per_second: float = Field(default=7.0, gt=0, le=10)  # SEC limit is 10
     insider_history_days: int = Field(default=365, ge=30)
 
+    # News
+    news_sentiment_model: Literal["finbert", "lexicon"] = "finbert"
+    news_yahoo_max_tickers: int = Field(default=80, ge=0)
+
 
 @lru_cache
 def get_settings() -> Settings:

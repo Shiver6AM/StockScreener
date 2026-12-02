@@ -4,6 +4,7 @@ import contextlib
 
 from common import DISCLAIMER, call, client
 from guide import glossary_page
+from page_news import news_page, sources_page
 from page_stock import stock_page
 from page_watchlist import home_page, watchlist_page
 
@@ -135,6 +136,8 @@ else:
         "home": st.Page(home_page, title="Home", icon="🏠", default=True),
         "watchlist": st.Page(watchlist_page, title="Watchlist", icon="⭐", url_path="watchlist"),
         "stock": st.Page(stock_page, title="Stock", icon="📈", url_path="stock"),
+        "news": st.Page(news_page, title="News", icon="📰", url_path="news"),
+        "sources": st.Page(sources_page, title="News sources", icon="🗞️", url_path="sources"),
         "glossary": st.Page(glossary_page, title="Glossary", icon="📖", url_path="glossary"),
         "status": st.Page(status_page, title="System status", icon="🩺", url_path="status"),
     }

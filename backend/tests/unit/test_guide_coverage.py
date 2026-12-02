@@ -8,6 +8,8 @@ import pytest
 
 from stockscreener.api.routers.fundamentals import SNAPSHOT_METRICS, VALUATION_METRICS
 from stockscreener.fundamentals.signals import EVENT_LABELS, FUNDAMENTAL_SIGNALS, INSIDER_SIGNAL
+from stockscreener.news.events import NEWS_EVENTS
+from stockscreener.news.signals import NEWS_SIGNALS
 from stockscreener.technicals.indicators import INDICATORS
 from stockscreener.technicals.patterns import CANDLESTICKS, EVENTS
 from stockscreener.technicals.signals import CONTINUOUS
@@ -36,6 +38,8 @@ def test_glossary_covers_everything_shown() -> None:
         | {f"signal:{INSIDER_SIGNAL.key}"}
         | {f"event:{k.removeprefix('event.')}" for k in EVENT_LABELS}
         | {f"metric:{k}" for k, _, _ in SNAPSHOT_METRICS + VALUATION_METRICS}
+        | {f"signal:{k}" for k in NEWS_SIGNALS}
+        | {f"event:news_{e.key}" for e in NEWS_EVENTS}
     )
     missing = sorted(required - _covered())
     assert not missing, f"Add glossary entries (covers:) for: {missing}"

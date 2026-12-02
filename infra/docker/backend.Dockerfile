@@ -16,10 +16,22 @@ WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
+# FinBERT news sentiment: CPU-only PyTorch + Hugging Face Transformers (arm64 and amd64).
+# Kept outside uv.lock so the PyTorch CPU index doesn't affect other dependencies.
+# Build with --build-arg INSTALL_FINBERT=0 for a smaller image (lexicon sentiment only).
+ARG INSTALL_FINBERT=1
+RUN if [ "$INSTALL_FINBERT" = "1" ]; then \
+      uv pip install --python /opt/venv/bin/python --no-cache \
+        --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple \
+        torch==2.5.1 transformers==4.46.3; \
+    fi
+
 COPY backend/ ./
 RUN uv sync --frozen --no-dev
 
-RUN useradd --create-home --uid 1000 app
+RUN useradd --create-home --uid 1000 app && mkdir -p /home/app/.cache/huggingface \
+    && chown -R app /home/app/.cache
+ENV HF_HOME=/home/app/.cache/huggingface
 USER app
 
 EXPOSE 8000

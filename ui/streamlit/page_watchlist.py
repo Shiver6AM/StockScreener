@@ -29,6 +29,7 @@ def _row(item: dict[str, Any]) -> dict[str, Any]:
             else None
         ),
         "Next earnings": item.get("next_earnings") or "",
+        "News (3d)": s.get("news.sentiment_3d"),
         "Recent events": ", ".join(item["recent_events"]) or "",
         "Status": "Ready" if item["status"] == "ready" else "Loading history…",
     }
@@ -101,6 +102,9 @@ def watchlist_page() -> None:
                 format="%+.1f pts", help="Return over 63 sessions minus the benchmark's"
             ),
             "P/E": st.column_config.NumberColumn(format="%.1f"),
+            "News (3d)": st.column_config.NumberColumn(
+                format="%+.2f", help="Average news sentiment over 3 days (-1 to +1)"
+            ),
             "Rev growth": st.column_config.NumberColumn(
                 format="%+.0f%%", help="Revenue growth, trailing 12 months vs the year before"
             ),

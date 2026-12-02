@@ -339,3 +339,80 @@ class SecFiling(Base):
     items: Mapped[str | None] = mapped_column(String(100))
     primary_document: Mapped[str | None] = mapped_column(String(200))
     processed: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class NewsSource(Base):
+    """A news feed or outlet. Shared by all users; admins edit it in the Sources page."""
+
+    __tablename__ = "news_sources"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(20))  # rss | yahoo_ticker
+    name: Mapped[str] = mapped_column(String(120), unique=True)
+    url: Mapped[str | None] = mapped_column(String(500))
+    category: Mapped[str] = mapped_column(String(20), default="news")  # news|press|analysis|blog
+    region: Mapped[str] = mapped_column(String(8), default="US")  # US | CA | GLOBAL
+    weight: Mapped[float] = mapped_column(Float, default=1.0, server_default="1")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_status: Mapped[str | None] = mapped_column(String(300))
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    items_total: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class NewsAuthor(Base):
+    __tablename__ = "news_authors"
+    __table_args__ = (UniqueConstraint("source_id", "name", name="uq_news_authors_source_id_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("news_sources.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(200))
+    weight: Mapped[float] = mapped_column(Float, default=1.0, server_default="1")
+    muted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class NewsItem(Base):
+    """An article/headline. `available_at` = when it was published (or first seen, if the
+    feed gave no time); `dup_of` points at the first item of a near-duplicate group."""
+
+    __tablename__ = "news_items"
+    __table_args__ = (Index("ix_news_items_available_at", "available_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("news_sources.id", ondelete="CASCADE"), index=True
+    )
+    author_id: Mapped[int | None] = mapped_column(
+        ForeignKey("news_authors.id", ondelete="SET NULL")
+    )
+    url: Mapped[str] = mapped_column(String(1000), unique=True)
+    title: Mapped[str] = mapped_column(String(500))
+    summary: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ingested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    simhash: Mapped[int] = mapped_column(BigInteger)
+    dup_of: Mapped[int | None] = mapped_column(ForeignKey("news_items.id", ondelete="SET NULL"))
+    sentiment: Mapped[float | None] = mapped_column(Float)  # -1..1
+    sentiment_confidence: Mapped[float | None] = mapped_column(Float)
+    sentiment_model: Mapped[str | None] = mapped_column(String(20))
+    event_types: Mapped[list[str] | None] = mapped_column(JSONB)
+
+
+class NewsItemLink(Base):
+    """Which securities an item is about, and how strongly."""
+
+    __tablename__ = "news_item_links"
+    __table_args__ = (Index("ix_news_item_links_security_id", "security_id"),)
+
+    item_id: Mapped[int] = mapped_column(
+        ForeignKey("news_items.id", ondelete="CASCADE"), primary_key=True
+    )
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    relevance: Mapped[float] = mapped_column(Float)  # 0..1
+    method: Mapped[str] = mapped_column(String(16))  # provider|cashtag|exchange|name

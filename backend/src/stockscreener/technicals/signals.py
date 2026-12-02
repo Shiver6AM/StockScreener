@@ -164,6 +164,15 @@ def signal_label(signal_type: str) -> str:
     for s in CONTINUOUS:
         if s.key == signal_type:
             return s.label
+    if signal_type.startswith("news."):
+        from stockscreener.news.signals import NEWS_SIGNALS
+
+        return NEWS_SIGNALS.get(signal_type, signal_type)
+    if signal_type.startswith("event.news_"):
+        from stockscreener.news.events import EVENT_BY_KEY
+
+        ev = EVENT_BY_KEY.get(signal_type.removeprefix("event.news_"))
+        return f"News: {ev.label}" if ev else signal_type
     if signal_type.startswith(("fundamental.", "insider.", "event.earnings", "event.insider")):
         from stockscreener.fundamentals.signals import signal_label as fund_label
 

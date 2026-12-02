@@ -73,7 +73,10 @@ async def clean_tables() -> AsyncIterator[None]:
             text(
                 "TRUNCATE users, user_sessions, securities, universe_lists, universe_members, "
                 "resource_samples, price_bars, fx_rates, signals, watchlists, watchlist_items, "
-                "job_runs, provider_usage RESTART IDENTITY CASCADE"
+                "job_runs, provider_usage, fundamental_facts, earnings_events, "
+                "insider_transactions, sec_filings, news_sources, news_authors, news_items, "
+                "news_item_links "
+                "RESTART IDENTITY CASCADE"
             )
         )
         await db.commit()

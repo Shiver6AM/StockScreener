@@ -120,6 +120,30 @@
 - [ ] Options-flow signals (if a free source exists)
 - [ ] Optional paid data adapters
 
+## Backlog (not yet scheduled)
+
+Items requested by the owner. Pick up between phases or alongside a related phase.
+
+### B1. "How to read this" guidance on the stock page *(requested 2026-12-02)*
+
+**Goal:** teach how to interpret each chart and table, and which indicator patterns to look for, without leaving the page.
+
+- [ ] An **ⓘ "How to read this"** button next to each section, opening a modal (`st.dialog`; works on phones):
+  - **Price chart:** candlesticks, the 20/50/200-day averages, Bollinger bands, event markers (solid = chart events, open = candlestick patterns; up = bullish, down = bearish).
+  - **Volume:** what volume confirms or contradicts; volume spikes.
+  - **RSI:** the 30/70 zones, "leaving oversold/overbought", divergence from price.
+  - **MACD:** line vs signal-line crosses, histogram momentum.
+  - **Signal readings table:** what the −1…+1 score means, and the trend/momentum vs mean-reversion styles.
+  - **Event hit rates:** how to read them, and why they're descriptive only (small samples, past ≠ future).
+  - **Fundamentals / Insiders / Earnings tabs:** TTM, growth, margins, ROE, P/E and P/S vs own history and sector percentiles, why some ratios are hidden for banks, open-market buys vs routine sales, 10b5-1 plans, earnings surprises.
+- [ ] Each modal has: **What it shows → How to read it → Common signals to watch for → Pitfalls** (e.g. RSI can stay overbought in strong uptrends; one indicator alone is weak; confirm with volume/trend).
+- [ ] **Uses the current stock's own numbers** where helpful, e.g. "RSI is 34: close to the oversold zone (30)" or "P/E is in the 20th percentile of its 5-year range: cheaper than usual".
+- [ ] **Hover tooltips** on event markers and table headers with one-line explanations; the modal has the detail.
+- [ ] A **Glossary** page listing every indicator, event and metric, linked from the modals.
+- [ ] Content lives in one editable file (e.g. `ui/streamlit/guide_content.md` or YAML), not scattered through the code.
+- [ ] Every modal carries the "Personal research tool, not investment advice" note.
+- [ ] Tests: every chart panel, signal type and metric shown in the UI has a guide entry (so new indicators can't ship undocumented).
+
 ## Working agreements
 
 - Small PRs/commits per task, with tests. Update docs when behaviour changes.

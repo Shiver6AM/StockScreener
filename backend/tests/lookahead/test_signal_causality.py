@@ -1,0 +1,102 @@
+"""Backtests recompute signals from the full price and filing history. That is only safe if
+every signal for day D comes out the same when everything after D is cut off: these tests
+compute each signal both ways and require identical results."""
+
+from datetime import date, datetime
+
+import polars as pl
+import pytest
+
+from stockscreener.fundamentals.facts import extract_facts
+from stockscreener.fundamentals.signals import daily_panel, fundamental_signal_frame
+from stockscreener.markets import Market, session_close_utc
+from stockscreener.providers.sec import parse_filings
+from stockscreener.technicals.signals import signal_frame
+from tests.backtest_helpers import walk_bars
+from tests.helpers import fixture_bars
+from tests.unit.test_fundamentals import _load
+
+CUTS = [date(2020, 3, 16), date(2020, 9, 1), date(2021, 5, 3)]
+
+
+def _same(full: pl.DataFrame, cut_frame: pl.DataFrame, cut: date) -> None:
+    a = full.filter(pl.col("date") <= cut).select("signal_type", "date", "score")
+    b = cut_frame.select("signal_type", "date", "score")
+    j = a.join(b, on=["signal_type", "date"], how="full", suffix="_cut")
+    bad = j.filter(
+        pl.col("score").is_null()
+        | pl.col("score_cut").is_null()
+        | ((pl.col("score") - pl.col("score_cut")).abs() > 1e-9)
+    )
+    assert a.height > 0
+    assert bad.is_empty(), bad.head(10)
+
+
+@pytest.mark.parametrize("name", ["AAPL", "RY_TO"])
+def test_technical_signals_never_use_later_prices(name: str) -> None:
+    bars, bench = fixture_bars(name), fixture_bars("SPY")
+    full = signal_frame(bars, bench)
+    for cut in CUTS:
+        truncated = signal_frame(
+            bars.filter(pl.col("date") <= cut), bench.filter(pl.col("date") <= cut)
+        )
+        _same(full, truncated, cut)
+
+
+def _acme_facts():  # type: ignore[no-untyped-def]
+    filings = parse_filings(_load("sec_submissions_acme.json"))
+    accepted = {f.accession: f.accepted_at for f in filings if f.accepted_at}
+    return extract_facts(_load("sec_companyfacts_acme.json"), accepted)
+
+
+def _trades() -> pl.DataFrame:
+    rows = [
+        (date(2024, 3, 4), datetime(2024, 3, 6, 21, 30), "A. Smith", "P", 5000.0, 20.0, False),
+        (date(2024, 3, 11), datetime(2024, 3, 12, 22, 0), "B. Jones", "P", 3000.0, 21.0, False),
+        (date(2025, 2, 3), datetime(2025, 2, 5, 21, 0), "A. Smith", "S", 9000.0, 30.0, False),
+    ]
+    return pl.DataFrame(
+        rows,
+        schema={
+            "transaction_date": pl.Date,
+            "available_at": pl.Datetime("us", "UTC"),
+            "insider_name": pl.String,
+            "code": pl.String,
+            "shares": pl.Float64,
+            "price": pl.Float64,
+            "planned_10b5_1": pl.Boolean,
+        },
+        orient="row",
+    )
+
+
+@pytest.mark.parametrize("currency", ["USD", "CAD"])
+def test_fundamental_signals_never_use_later_filings_prices_or_fx(currency: str) -> None:
+    facts = _acme_facts()
+    market = Market.US if currency == "USD" else Market.TSX
+    bars = walk_bars(market, date(2023, 1, 3), date(2025, 12, 31), seed=3)
+    trades = _trades()
+    fx = pl.DataFrame(
+        {
+            "date": bars.get_column("date"),
+            "rate": [1.3 + 0.001 * (i % 50) for i in range(bars.height)],
+        },
+        schema={"date": pl.Date, "rate": pl.Float64},
+    )
+
+    def frame(facts, bars, trades, fx):  # type: ignore[no-untyped-def]
+        daily = daily_panel(facts, bars, trades, fx, market, currency, "Industrials")
+        return fundamental_signal_frame(daily)
+
+    full = frame(facts, bars, trades, fx)
+    assert full.height > 0
+    for cut in [date(2024, 5, 1), date(2024, 11, 5), date(2025, 8, 4), date(2025, 11, 3)]:
+        close = session_close_utc(market, cut)
+        truncated = frame(
+            [f for f in facts if f.available_at <= close],
+            bars.filter(pl.col("date") <= cut),
+            trades.filter(pl.col("available_at") <= close),
+            # a rate dated `cut` is published at 17:00, after the close: not usable yet
+            fx.filter(pl.col("date") < cut),
+        )
+        _same(full, truncated, cut)

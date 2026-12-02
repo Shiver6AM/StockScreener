@@ -287,6 +287,9 @@ def daily_metrics(
             fx.select("date", pl.col("rate").alias("usdcad")).sort("date"),
             on="date",
             strategy="backward",
+            # Bank of Canada publishes a day's rate at ~16:30, after the close: use the
+            # previous day's rate (rule 3: point-in-time FX).
+            allow_exact_matches=False,
         )
     else:
         daily = daily.with_columns(pl.lit(None, dtype=pl.Float64).alias("usdcad"))

@@ -24,12 +24,12 @@ from stockscreener.db.models import (
     Signal,
 )
 from stockscreener.fundamentals.facts import Fact
-from stockscreener.fundamentals.metrics import blank_for_financials, daily_metrics, snapshots
 from stockscreener.fundamentals.signals import (
     FUND_SIGNAL_TYPES,
     cluster_buy_events,
+    cluster_buy_score,
+    daily_panel,
     fundamental_signal_frame,
-    insider_daily_ratio,
 )
 from stockscreener.markets import session_close_utc
 from stockscreener.prices import load_bars
@@ -101,21 +101,9 @@ async def daily_fundamentals(
     bars = await load_bars(db, sec.id)
     if not facts or bars.is_empty():
         return pl.DataFrame()
-    snaps = snapshots(facts)
-    close_times = pl.DataFrame(
-        {
-            "date": bars.get_column("date"),
-            "close_utc": [session_close_utc(sec.market, d) for d in bars.get_column("date")],
-        },
-        schema={"date": pl.Date, "close_utc": pl.Datetime("us", "UTC")},
-    )
     fx = fx if fx is not None else await load_fx(db)
-    daily = blank_for_financials(
-        daily_metrics(bars, snaps, close_times, sec.currency, fx), sec.sector
-    )
-    if daily.is_empty():
-        return daily
-    return insider_daily_ratio(await load_trades(db, sec.id), daily)
+    trades = await load_trades(db, sec.id)
+    return daily_panel(facts, bars, trades, fx, sec.market, sec.currency, sec.sector)
 
 
 async def compute_and_store(
@@ -203,7 +191,7 @@ async def compute_and_store(
                 "signal_type": "event.insider_cluster_buy",
                 "date": d,
                 "value": float(n),
-                "score": min(1.0, 0.5 + 0.25 * (n - 2) + 0.25),
+                "score": cluster_buy_score(n),
                 "available_at": avail,
                 "details": {"label": f"Insider cluster buy ({n} insiders in 30 days)"},
             }

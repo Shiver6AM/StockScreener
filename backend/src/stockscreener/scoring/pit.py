@@ -97,8 +97,16 @@ class _Series:
         self.rows = sorted(rows, key=lambda r: (r.available_at, r.date))
         self.keys = [r.available_at for r in self.rows]
 
+    def end(self, as_of: datetime) -> int:
+        """Number of rows known at `as_of` (rows[:end] are known)."""
+        return bisect_right(self.keys, as_of)
+
     def known(self, as_of: datetime) -> Sequence[SignalObs]:
-        return self.rows[: bisect_right(self.keys, as_of)]
+        return self.rows[: self.end(as_of)]
+
+    def known_after(self, as_of: datetime, since: datetime) -> Sequence[SignalObs]:
+        """Rows with since < available_at <= as_of."""
+        return self.rows[bisect_right(self.keys, since) : self.end(as_of)]
 
 
 @dataclass
@@ -141,10 +149,11 @@ class PointInTimeView:
         series = self._d._series.get(signal_type)
         if series is None:
             return None
-        known = series.known(self.as_of)
-        if not known:
+        end = series.end(self.as_of)
+        if not end:
             return None
-        latest = max(known[-8:], key=lambda r: r.date)  # newest trading day among the last few
+        # newest trading day among the last few rows known
+        latest = max(series.rows[max(0, end - 8) : end], key=lambda r: r.date)
         if latest.available_at < self.as_of - max_age:
             return None
         return latest
@@ -155,21 +164,22 @@ class PointInTimeView:
             series = self._d._series.get(t)
             if series is None:
                 continue
-            out.extend(r for r in series.known(self.as_of) if r.available_at > since)
+            out.extend(series.known_after(self.as_of, since))
         return out
 
     def has_any_signal(self, prefixes: tuple[str, ...], max_age: timedelta) -> bool:
         for t, series in self._d._series.items():
             if t.startswith(prefixes):
-                known = series.known(self.as_of)
-                if known and known[-1].available_at >= self.as_of - max_age:
+                end = series.end(self.as_of)
+                if end and series.keys[end - 1] >= self.as_of - max_age:
                     return True
         return False
 
     # --- news --------------------------------------------------------------------------
     def news(self, since: datetime) -> list[NewsRecord]:
+        lo = bisect_right(self._d._news_keys, since)
         end = bisect_right(self._d._news_keys, self.as_of)
-        return [n for n in self._d.news[:end] if n.available_at > since]
+        return self._d.news[lo:end]
 
     # --- prices / fx / earnings --------------------------------------------------------
     def last_bar_date(self) -> date | None:

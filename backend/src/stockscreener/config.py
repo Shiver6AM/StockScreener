@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     tiingo_api_key: SecretStr | None = None  # optional; US prices via Tiingo when set
     price_history_years: int = Field(default=10, ge=1, le=30)
     signal_history_days: int = Field(default=400, ge=30)  # continuous signals kept (calendar)
+    # Worker processes a backtest uses to rebuild and score stocks (1 = in the worker itself)
+    backtest_workers: int = Field(default=2, ge=1, le=16)
 
     # SEC EDGAR (fundamentals, insider trades). The SEC requires a contact in the
     # User-Agent, e.g. "StockScreener you@example.com". Blank = SEC data disabled.

@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from stockscreener import DISCLAIMER, __version__
 from stockscreener.api.routers import (
     auth,
+    backtests,
     fundamentals,
     health,
     news,
@@ -31,6 +32,7 @@ def create_app() -> FastAPI:
     app.include_router(fundamentals.router)
     app.include_router(news.router)
     app.include_router(scoring.router)
+    app.include_router(backtests.router)
 
     @app.get("/", include_in_schema=False)
     async def root() -> dict[str, str]:

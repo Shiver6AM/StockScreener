@@ -279,3 +279,11 @@ async def score_universe_job(ctx: dict[str, Any]) -> dict[str, Any]:
     async with track_job("score_universe") as job, get_sessionmaker()() as db:
         job.details.update(await score_universe(db, await tracked_securities(db)))
         return job.details
+
+
+async def backtest_job(ctx: dict[str, Any], run_id: int) -> None:
+    """Run one saved backtest (queued from the Backtest Lab)."""
+    from stockscreener.backtest.service import execute
+
+    async with get_sessionmaker()() as db:
+        await execute(db, run_id)

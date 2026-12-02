@@ -4,6 +4,7 @@ import contextlib
 
 from common import DISCLAIMER, call, client
 from guide import glossary_page
+from page_backtest import backtest_page
 from page_models import models_page
 from page_news import news_page, sources_page
 from page_screener import screener_page
@@ -140,6 +141,7 @@ else:
         "stock": st.Page(stock_page, title="Stock", icon="📈", url_path="stock"),
         "screener": st.Page(screener_page, title="Screener", icon="🔎", url_path="screener"),
         "models": st.Page(models_page, title="Models", icon="⚖️", url_path="models"),
+        "backtest": st.Page(backtest_page, title="Backtest Lab", icon="🧪", url_path="backtest"),
         "news": st.Page(news_page, title="News", icon="📰", url_path="news"),
         "sources": st.Page(sources_page, title="News sources", icon="🗞️", url_path="sources"),
         "glossary": st.Page(glossary_page, title="Glossary", icon="📖", url_path="glossary"),

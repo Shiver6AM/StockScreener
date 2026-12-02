@@ -176,6 +176,7 @@ def score(security: Security, as_of: datetime, data: PointInTimeView, config: Mo
 - Outputs: equity curve, trades, metrics, per-component attribution, and data coverage for each component over the period.
 - Parameter sweeps and walk-forward analysis run as batch jobs (vectorbt can be added later for fast sweeps on technical-only signals).
 - **Look-ahead-bias test suite:** synthetic datasets where any leak of future data changes results in a known, detectable way. These tests must pass in CI.
+- **Implemented (Phase 5)** in `backend/src/stockscreener/backtest/`. Signals are rebuilt from full history (stored signals only cover ~400 days); runs are ARQ jobs stored in `backtest_runs`. Parameter sweeps are not built. Details: `docs/decisions/0006-backtesting-phase5.md`.
 
 ### 4.8 API and UI
 

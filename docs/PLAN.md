@@ -87,14 +87,16 @@
 
 ## Phase 5: Backtesting
 
-- [ ] Look-ahead-bias test suite (written **before** the engine) + survivorship handling
-- [ ] Event-driven engine: daily loop, strategy rules (entry/exit thresholds, sizing, stops, max hold, long-only first), costs and slippage, next-open fills
-- [ ] Multi-currency portfolio accounting (CAD/USD)
-- [ ] Metrics, equity curve, trade list, per-component attribution, data coverage report
-- [ ] Modes: single stock, universe/portfolio, event study, "time machine" dashboard view
-- [ ] Compare runs; saved runs with config snapshots
-- [ ] Walk-forward / out-of-sample split + overfitting warnings
-- [ ] UI: Backtest Lab
+- [x] Look-ahead-bias test suite (written **before** the engine) + survivorship handling
+- [x] Event-driven engine: daily loop, strategy rules (entry/exit thresholds, sizing, stops, max hold, long-only first), costs and slippage, next-open fills
+- [x] Multi-currency portfolio accounting (CAD/USD)
+- [x] Metrics, equity curve, trade list, per-component attribution, data coverage report
+- [x] Modes: single stock, universe/portfolio, event study, "time machine" dashboard view
+- [x] Compare runs; saved runs with config snapshots
+- [x] Walk-forward / out-of-sample split + overfitting warnings
+- [x] UI: Backtest Lab
+
+**Status:** built. Signals are rebuilt from full history for backtests (proved causal in `tests/lookahead/test_signal_causality.py`; rebuilt scores equal live ones). S&P 500 × 5 years runs in ~2 minutes in the background. Walk-forward = earlier/later split + year-by-year table (weights are set by hand, so there's nothing to re-optimise). Design in ADR 0006.
 
 **Done when:** I can backtest both default profiles on US and TSX stocks over 5+ years (technical + fundamental) and the most recent period for news, compare versions, and see attribution.
 

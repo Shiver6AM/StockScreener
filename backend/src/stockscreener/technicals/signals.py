@@ -9,6 +9,8 @@ from dataclasses import dataclass
 
 import polars as pl
 
+from stockscreener.prices import with_adjusted_close
+from stockscreener.technicals.indicators import compute_indicators
 from stockscreener.technicals.patterns import detect_events, event_label
 
 
@@ -158,6 +160,17 @@ def event_signals(ind: pl.DataFrame) -> pl.DataFrame:
         .struct.json_encode()
         .alias("details"),
     ).cast(SIGNAL_SCHEMA)  # type: ignore[arg-type]
+
+
+def signal_frame(bars: pl.DataFrame, benchmark: pl.DataFrame | None) -> pl.DataFrame:
+    """Every technical signal (continuous + events) for every day of `bars` (raw bars,
+    BAR_SCHEMA). Causal: a day's signals depend only on bars up to that day (see
+    tests/lookahead/test_signal_causality.py)."""
+    if bars.height < 30:
+        return pl.DataFrame(schema=SIGNAL_SCHEMA)
+    bench = with_adjusted_close(benchmark) if benchmark is not None and benchmark.height else None
+    ind = compute_indicators(with_adjusted_close(bars), bench)
+    return pl.concat([continuous_signals(ind), event_signals(ind)])
 
 
 def signal_label(signal_type: str) -> str:

@@ -88,3 +88,65 @@ def test_score_history_has_bands_score_and_price() -> None:
     fig = build_score_history(pts, th, {"dates": ["2026-01-01"], "close": [10.0]})
     assert [t.name for t in fig.data] == ["Price", "Score"]
     assert len(fig.layout.shapes) == 5
+
+
+def test_backtest_charts() -> None:
+    from charts import (
+        build_compare,
+        build_equity_curve,
+        build_event_study,
+        build_ic_bars,
+        build_rating_returns,
+        build_yearly,
+    )
+
+    curve = {
+        "dates": ["2024-01-02", "2024-01-03", "2024-01-04"],
+        "equity": [100.0, 110.0, 99.0],
+        "benchmark": [100.0, None, 102.0],
+        "drawdown": [0.0, 0.0, -10.0],
+        "positions": [0, 2, 2],
+    }
+    fig = build_equity_curve(curve, "SPY", "CAD", log=True)
+    assert len(fig.data) == 3 and fig.layout.yaxis.type == "log"
+    years = [
+        {"year": 2024, "strategy": 5.0, "benchmark": 3.0, "partial": True},
+        {"year": 2025, "strategy": 1.0, "benchmark": 2.0, "partial": False},
+    ]
+    fig = build_yearly(years, "SPY")
+    assert fig.data[0].x == ("2024*", "2025")
+    assert fig.layout.xaxis.type == "category"  # part years ("2024*") must not be dropped
+    rr = build_rating_returns(
+        [
+            {"rating": "Strong Buy", "avg_excess_return": 1.2, "observations": 10},
+            {"rating": "Sell", "avg_excess_return": None, "observations": 0},
+        ],
+        20,
+    )
+    assert rr.data[0].x == ("Strong Buy",)
+    ic = build_ic_bars(
+        [
+            {
+                "label": "Technical",
+                "mean_ic": 0.03,
+                "t_stat": 2.1,
+                "positive_share": 55,
+                "days": 90,
+            },
+            {"label": "News", "mean_ic": None, "t_stat": None, "positive_share": None, "days": 0},
+        ]
+    )
+    assert ic.data[0].y == ("Technical",)
+    runs = [{"id": 1, "name": "A", "curve": curve}, {"id": 2, "name": "B", "curve": curve}]
+    assert len(build_compare(runs).data) == 3
+    types = [
+        {
+            "label": "Rating changed to Strong Buy",
+            "count": 4,
+            "horizons": [
+                {"h": 1, "mean": 0.5, "mean_excess": 0.2, "n": 4, "hit_rate": 75.0},
+                {"h": 5, "mean": None, "mean_excess": None, "n": 0, "hit_rate": None},
+            ],
+        }
+    ]
+    assert build_event_study(types, excess=True).data[0].y == (0.2,)

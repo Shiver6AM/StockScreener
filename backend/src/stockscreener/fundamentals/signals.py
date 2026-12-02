@@ -10,7 +10,14 @@ from datetime import date, datetime, timedelta
 
 import polars as pl
 
-from stockscreener.fundamentals.metrics import own_history_percentile
+from stockscreener.fundamentals.facts import Fact
+from stockscreener.fundamentals.metrics import (
+    blank_for_financials,
+    daily_metrics,
+    own_history_percentile,
+    snapshots,
+)
+from stockscreener.markets import session_close_utc
 
 
 @dataclass(frozen=True)
@@ -175,6 +182,11 @@ def insider_daily_ratio(
     return daily.with_columns(pl.Series("insider_net_ratio", ratios, dtype=pl.Float64))
 
 
+def cluster_buy_score(insiders: int) -> float:
+    """Score of an insider cluster buy: +0.75 for two insiders, +1 for three or more."""
+    return min(1.0, 0.5 + 0.25 * (insiders - 2) + 0.25)
+
+
 def cluster_buy_events(
     trades: pl.DataFrame, window_days: int = 30, min_insiders: int = 2
 ) -> list[tuple[date, datetime, int]]:
@@ -204,6 +216,35 @@ def cluster_buy_events(
             events.append((d, b["available_at"], len(names)))
             last_event = d
     return events
+
+
+def daily_panel(
+    facts: list[Fact],
+    bars: pl.DataFrame,
+    trades: pl.DataFrame,
+    fx: pl.DataFrame | None,
+    market: str,
+    currency: str,
+    sector: str | None,
+) -> pl.DataFrame:
+    """Daily fundamental/valuation panel (+ insider ratio) for one security. Point in time:
+    each day sees only filings and insider trades public by its close, and the USD/CAD rate
+    published before it (see tests/lookahead/test_signal_causality.py)."""
+    if not facts or bars.is_empty():
+        return pl.DataFrame()
+    close_times = pl.DataFrame(
+        {
+            "date": bars.get_column("date"),
+            "close_utc": [session_close_utc(market, d) for d in bars.get_column("date")],
+        },
+        schema={"date": pl.Date, "close_utc": pl.Datetime("us", "UTC")},
+    )
+    daily = blank_for_financials(
+        daily_metrics(bars, snapshots(facts), close_times, currency, fx), sector
+    )
+    if daily.is_empty():
+        return daily
+    return insider_daily_ratio(trades, daily)
 
 
 def signal_label(signal_type: str) -> str:

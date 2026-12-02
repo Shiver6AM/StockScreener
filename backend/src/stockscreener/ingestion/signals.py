@@ -16,8 +16,7 @@ from stockscreener.config import get_settings
 from stockscreener.db.models import Security, Signal
 from stockscreener.markets import MARKETS, Market, parse_symbol, session_close_utc
 from stockscreener.prices import load_bars, with_adjusted_close
-from stockscreener.technicals.indicators import compute_indicators
-from stockscreener.technicals.signals import CONTINUOUS, continuous_signals, event_signals
+from stockscreener.technicals.signals import CONTINUOUS, signal_frame
 
 
 async def benchmark_bars(db: AsyncSession, market: Market) -> pl.DataFrame | None:
@@ -47,12 +46,13 @@ async def compute_and_store(
     bars = await load_bars(db, sec.id)
     if bars.height < 30:
         return 0
-    ind = compute_indicators(with_adjusted_close(bars), benchmark)
-    last_date = ind.get_column("date").max()
+    all_sigs = signal_frame(bars, benchmark)
+    last_date = bars.get_column("date").max()
     cutoff = last_date - timedelta(days=get_settings().signal_history_days)  # type: ignore[operator]
-    cont = continuous_signals(ind).filter(pl.col("date") >= cutoff)
-    events = event_signals(ind)
-    sigs = pl.concat([cont, events])
+    continuous_keys = [s.key for s in CONTINUOUS]
+    sigs = all_sigs.filter(
+        ~pl.col("signal_type").is_in(continuous_keys) | (pl.col("date") >= cutoff)
+    )
 
     last_stored = (
         None

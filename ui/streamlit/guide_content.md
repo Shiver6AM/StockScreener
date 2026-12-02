@@ -438,6 +438,126 @@ save a model.
 - Scores are from the last evening update. The stock page shows the live score, including news
   since the close.
 
+<!-- section: backtest.setup | title: Running a backtest -->
+### What it does
+A backtest replays the past: every trading day it scores each stock with your model, using
+**only what was public by that day's close**, then "trades" by your rules at the **next day's
+open**. At the end you see how that would have worked out, against simply buying and holding the
+index (SPY for US stocks, XIU for Canadian ones).
+
+### The choices
+- **Model and version**: test the current settings, or an older version to see if a change
+  helped.
+- **Stocks**: S&P 500, S&P/TSX 60, everything tracked, your watchlists, or a few symbols.
+- **Rules**: which ratings to buy on and sell on, the most stocks held at once (each gets an equal
+  share), how often to look for new buys, stop-loss, trailing stop, profit target and a maximum
+  holding time. The defaults suit the model's horizon.
+- **Costs**: commission, *slippage* (paying a little more than the open price when buying, getting
+  a little less when selling) and currency conversion fees. Leaving costs out makes results look
+  better than they could have been. A conversion fee is charged on every buy *and* sale of a stock
+  in the other currency, so with frequent trading it can swamp everything else.
+
+### Good to know
+- A 5-year test of the S&P 500 takes a few minutes; it runs in the background, so you can leave
+  the page.
+- Long only: it never sells short.
+- Prices include dividends.
+
+<!-- section: backtest.results | title: Backtest results -->
+### What you're looking at
+- **Top numbers**: total return, the yearly rate (*CAGR*), the *Sharpe ratio* (return for the
+  ups and downs endured), the worst drop from a high (*max drawdown*), number of trades and the
+  share that made money, and how much of the time money was invested.
+- **The chart**: the portfolio's value (blue) against the index bought and held with the same
+  money (grey). Below it, how far the portfolio was under its previous high at each point.
+
+[[visual:backtest_example]]
+
+### What to look for
+- Beating the index **after costs**, with drops you could live with.
+- Results that hold up in the **later part** of the period and in most years (Year by year tab),
+  not just one lucky stretch.
+- Enough trades (dozens, ideally hundreds) for the result to mean something.
+
+### Watch out for
+- **Read the notes at the top.** They flag the usual ways a backtest flatters itself: too few
+  trades, stocks missing from the past (*survivorship bias*), news only covering recent months,
+  and settings tuned on the same period they're tested on.
+- A strategy that holds cash part of the time should be judged on risk too, not just return.
+- Past results don't predict future ones.
+
+<!-- section: backtest.walk_forward | title: Earlier vs later part, and year by year -->
+### What it shows
+The period is split in two. If you shaped the model while looking at recent charts, the earlier
+part is where it "learned"; the **later part** is a rough check on whether it still works on data
+it wasn't fitted to. The bars show each calendar year against the index.
+
+### What to look for
+- Similar results in both parts, and beating the index in most years.
+
+### Watch out for
+- A strategy that only shines in the earlier part (or in one year) is probably fitted to the past.
+- Only days after a model version was saved are truly unseen by it.
+
+<!-- section: backtest.attribution | title: What worked -->
+### What it shows
+- **Did higher ratings do better?** For every scored stock on sample days, its return over the
+  following weeks compared with the average stock that day, grouped by rating. A working model
+  shows Strong Buy on the left above zero and Strong Sell below.
+
+[[visual:rating_returns]]
+- **Which parts predicted returns?** The *information coefficient* (IC) of the overall score and
+  of each category: did higher scores line up with higher later returns? Above zero helps; 0.02 to
+  0.05 is already useful in practice; below zero means that part pointed the wrong way.
+- **Trades by main driver**: how trades went, grouped by what pushed the score most when bought.
+
+### How to use it
+- Raise the weight of parts that predicted well, lower or switch off those that didn't, save a new
+  version and test again, ideally on a different period.
+
+### Watch out for
+- With few stocks or a short period these numbers are noisy. The hover text shows how many days
+  each one is based on.
+
+<!-- section: backtest.compare | title: Comparing runs -->
+### What it shows
+Up to six finished backtests side by side: value curves starting at 100, the key numbers, and a
+list of every setting that differs between them.
+
+### What to look for
+- Whether a change (a new model version, a tighter stop, fewer stocks) helped on the same period
+  and the same stocks, and still helps in the later part.
+
+### Watch out for
+- Trying many variations and keeping the best one flatters it. Confirm a winner on a period you
+  haven't tested yet.
+
+<!-- section: backtest.events | title: Event studies -->
+### What it shows
+What usually happened to prices after a kind of event: a chart pattern, an earnings surprise, an
+insider buying cluster, or a stock's rating changing to Strong Buy. Each case is bought at the next
+open after the event and measured after 1, 5, 10, 20 and 60 trading days, on its own and against
+the index over the same days. *Bullish* and *bearish* versions are shown separately.
+
+### What to look for
+- A consistent edge against the market across horizons, from many cases.
+
+### Watch out for
+- Few cases means a noisy average. Events often cluster in time (for example during a crash), so
+  hundreds of cases can still reflect only a few market moods.
+
+<!-- section: backtest.time_machine | title: Time machine -->
+### What it shows
+The screener as it would have looked at the close of a past day, scored only with what was known
+then, and what each stock did over the next week, month and three months.
+
+### What to look for
+- Whether the Strong Buys went on to beat the Sells, and the index, on that day. Try several dates
+  in different market conditions.
+
+### Watch out for
+- One date is one sample. Use full backtests for conclusions.
+
 <!-- term: moving_averages | title: Moving averages (SMA, EMA) | group: Trend | covers: ind:sma_20, ind:sma_50, ind:sma_200, ind:ema_12, ind:ema_26, signal:trend.price_vs_sma200, signal:trend.sma50_vs_sma200 -->
 The average closing price over the last 20, 50 or 200 trading days, redrawn every day so it
 "moves" with the price. It smooths out daily noise to show the direction. A *simple* average
@@ -690,3 +810,63 @@ version; old versions are kept so you can compare or roll back. Each person has 
 Accidentally using information that wasn't public yet when judging a past day, which makes past
 results look far better than they could really have been. The app only lets the scoring code see
 data by the time it was published.
+
+<!-- term: backtest_cagr | title: CAGR (yearly growth rate) | group: Backtesting | covers: backtest:cagr, backtest:total_return -->
+*Compound annual growth rate*: the steady yearly return that would turn the starting amount into
+the final amount. 100,000 growing to 200,000 over 5 years is a total return of +100% but a CAGR of
+about 14.9% a year.
+
+<!-- term: sharpe_ratio | title: Sharpe ratio | group: Backtesting | covers: backtest:sharpe, backtest:sortino, backtest:volatility -->
+Average return divided by how much returns jumped around (*volatility*), per year. Higher means
+more return for the bumpiness endured: around 0.5 to 0.8 is typical of the stock market over long
+periods, above 1 is strong. The *Sortino ratio* is similar but only counts the down moves.
+
+<!-- term: max_drawdown | title: Maximum drawdown | group: Backtesting | covers: backtest:max_drawdown, backtest:calmar -->
+The biggest drop from a high point to a later low, in percent. It's the pain you would have had to
+sit through. The *Calmar ratio* is the yearly return divided by this drop.
+
+<!-- term: win_rate | title: Win rate and profit factor | group: Backtesting | covers: backtest:win_rate, backtest:profit_factor, backtest:avg_win, backtest:avg_loss -->
+*Win rate*: the share of trades that made money. A strategy can win less than half the time and
+still do well if the wins are bigger than the losses. *Profit factor*: money made on winning trades
+divided by money lost on losing ones; above 1 means it made money overall.
+
+<!-- term: exposure_turnover | title: Time invested and turnover | group: Backtesting | covers: backtest:exposure, backtest:turnover -->
+*Time invested* (exposure): on average, how much of the portfolio was in stocks rather than cash.
+*Turnover*: how much was bought per year, as a share of the portfolio. High turnover means more
+trading costs and, in a taxable account, more taxable gains.
+
+<!-- term: slippage | title: Slippage and trading costs | group: Backtesting | covers: backtest:slippage, backtest:commission, backtest:fx_fee -->
+*Slippage* is the gap between the price you hoped for and the price you got, from the bid/ask
+spread and your own order moving the price. It's set in *basis points* (1 bp = 0.01%). Add the
+broker's commission and, for stocks in the other currency, the conversion fee. Small per trade,
+but they add up fast with frequent trading. Example: with a 1.5% conversion fee, buying a US
+stock from a CAD account and selling it again costs about 3%. A swing strategy making dozens of
+round trips a year loses most of its money to that fee alone. Holding US stocks in a USD account
+avoids it.
+
+<!-- term: survivorship_bias | title: Survivorship bias | group: Backtesting | covers: backtest:survivorship -->
+Testing only on companies that still exist (or are still in an index) today. Companies that went
+bankrupt or shrank out of the index are missing from the past, and they're often the ones a model
+would have bought on the way down, so results look better than they really were. The app uses
+published S&P 500 join dates, but can't recover companies that left before it started tracking.
+
+<!-- term: out_of_sample | title: In-sample, out-of-sample and overfitting | group: Backtesting | covers: backtest:out_of_sample, backtest:walk_forward, backtest:overfitting -->
+*In-sample* data is what you looked at while choosing the settings; *out-of-sample* data is data
+you didn't. *Overfitting* is tuning settings until they fit the past's random wiggles: they look
+great in-sample and disappoint afterwards. The fix is to judge a model on data it hasn't seen, and
+to be suspicious of the best of many tries.
+
+<!-- term: information_coefficient | title: Information coefficient (IC) | group: Backtesting | covers: backtest:ic -->
+On a given day, rank all stocks by a score and by their return over the next weeks, and measure how
+well the two rankings agree (from −1 to +1). The average over many days is the IC. 0 means the
+score was no help; even 0.03 to 0.05 is a meaningful edge in practice. The *t-stat* in the hover
+text says how reliable that average is (above about 2 is unlikely to be pure luck).
+
+<!-- term: event_study | title: Event study | group: Backtesting | covers: backtest:event_study -->
+Measuring what prices did, on average, in the days after a kind of event, across many stocks and
+dates, usually compared with the market over the same days.
+
+<!-- term: benchmark_alpha_beta | title: Benchmark, alpha and beta | group: Backtesting | covers: backtest:benchmark, backtest:alpha, backtest:beta -->
+The *benchmark* is what you'd have earned by simply buying the index (SPY for US stocks, XIU for
+Canadian ones). *Beta* says how much the strategy moved with the market (1 = in step). *Alpha* is
+the yearly return beyond what that market exposure explains.

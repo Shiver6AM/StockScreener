@@ -99,6 +99,7 @@ def last_completed_session(market: Market | str, now: datetime | None = None) ->
     raise RuntimeError("No completed session found in the last two weeks.")
 
 
+@lru_cache(maxsize=65536)
 def session_close_utc(market: Market | str, day: date) -> datetime:
     """When a session's closing data becomes available (its close time, UTC)."""
     cal = calendar(market)

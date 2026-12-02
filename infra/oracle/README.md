@@ -36,9 +36,20 @@ set block-storage quota total-storage-gb to 200 in tenancy
 
 ## 2. Create an SSH key (on your computer)
 
+Windows (PowerShell):
+
+```powershell
+mkdir "$env:USERPROFILE\.ssh" -Force
+ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\oracle_stockscreener" -C "stockscreener"
+Get-Content "$env:USERPROFILE\.ssh\oracle_stockscreener.pub"   # paste this line into Oracle
+```
+
+macOS / Linux:
+
 ```bash
+mkdir -p ~/.ssh && chmod 700 ~/.ssh
 ssh-keygen -t ed25519 -f ~/.ssh/oracle_stockscreener -C "stockscreener"
-cat ~/.ssh/oracle_stockscreener.pub     # you'll paste this into Oracle
+cat ~/.ssh/oracle_stockscreener.pub     # paste this line into Oracle
 ```
 
 ## 3. Create the server (VM)
@@ -56,6 +67,8 @@ In the Oracle console: **☰ → Compute → Instances → Create instance**.
 
 Check that the shape and the boot volume show the **Always Free-eligible** label, then click **Create**.
 
+Leave the default firewall (security list) as it is: **only port 22 (SSH) open**. Don't open ports 8000 or 8501. The app is reached through Tailscale instead.
+
 **"Out of host capacity" error?** Oracle has no free Arm capacity in the region right now (Toronto has a single availability domain). Retry automatically:
 1. At the bottom of the create screen click **Save as stack** (this closes the wizard; the settings are kept in **Resource Manager → Stacks**).
 2. Open **Cloud Shell** (the `>_` icon, top right), and upload or paste `infra/oracle/retry-create.sh` from this repo.
@@ -68,15 +81,18 @@ Once created, **never Stop the server** (a stopped Arm server gives up its capac
 
 Instance page → **Attached VNICs** (or **Networking**) → click the VNIC → **IP administration** / **IPv4 addresses** → on the private IP row **⋮ → Edit** → **Public IP type: Ephemeral public IP** → **Update**.
 
-Leave the default firewall (security list) as it is: **only port 22 (SSH) open**. Don't open ports 8000 or 8501. The app is reached through Tailscale instead.
-
 ## 4. First login and server setup
 
 Copy the instance's **public IP** from its details page, then:
 
 ```bash
+# Windows (PowerShell)
+ssh -i "$env:USERPROFILE\.ssh\oracle_stockscreener" ubuntu@<PUBLIC_IP>
+# macOS / Linux
 ssh -i ~/.ssh/oracle_stockscreener ubuntu@<PUBLIC_IP>
 ```
+
+The first time, type `yes` to trust the server.
 
 You're now on the server. The setup script lives in the (private) repo, so get the code first (step 5) and then run it.
 

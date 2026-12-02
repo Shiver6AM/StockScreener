@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Sample Atom</title>
+  <entry>
+    <title>Shopify upgraded to buy at Big Bank; price target raised</title>
+    <link rel="alternate" href="https://atom.example.com/shop-upgrade"/>
+    <published>2026-11-30T13:30:00Z</published>
+    <summary>Analysts see stronger merchant growth for $SHOP.</summary>
+    <author><name>Analyst Team</name></author>
+  </entry>
+</feed>

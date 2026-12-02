@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+  <title>Sample Markets Feed</title>
+  <link>https://news.example.com</link>
+  <item>
+    <title>Apple Inc. (NASDAQ: AAPL) beats estimates as iPhone sales surge</title>
+    <link>https://news.example.com/apple-beats</link>
+    <description><![CDATA[<p>Apple reported record revenue, topping analyst expectations.</p>]]></description>
+    <pubDate>Mon, 30 Nov 2026 21:05:00 GMT</pubDate>
+    <dc:creator>Jane Reporter</dc:creator>
+  </item>
+  <item>
+    <title>Royal Bank of Canada cuts outlook amid weaker lending, shares fall</title>
+    <link>https://news.example.com/ry-outlook</link>
+    <description>RBC (TSX: RY) lowered its guidance for the year.</description>
+    <pubDate>Mon, 30 Nov 2026 14:00:00 -0500</pubDate>
+    <author>desk@news.example.com (Bank Desk)</author>
+  </item>
+  <item>
+    <title>Apple beats estimates as iPhone sales surge, shares rise</title>
+    <link>https://syndicate.example.com/apple-beats-copy</link>
+    <description>Syndicated copy.</description>
+    <pubDate>Mon, 30 Nov 2026 21:20:00 GMT</pubDate>
+  </item>
+  <item>
+    <title>Markets wrap: stocks mixed ahead of Fed decision</title>
+    <link>https://news.example.com/wrap</link>
+    <pubDate>Mon, 30 Nov 2026 22:00:00 GMT</pubDate>
+  </item>
+  <item>
+    <title>Item with no link is skipped</title>
+  </item>
+</channel>
+</rss>

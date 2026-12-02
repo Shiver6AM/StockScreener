@@ -35,6 +35,7 @@ SUMMARY_SIGNALS = [
     "range.pos52w",
     "fundamental.pe_vs_history",  # value = P/E
     "fundamental.revenue_growth",
+    "news.sentiment_3d",
 ]
 
 

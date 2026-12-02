@@ -6,6 +6,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from guide_visuals import visual
+
 import streamlit as st
 
 CONTENT_FILE = Path(__file__).with_name("guide_content.md")
@@ -47,6 +49,32 @@ def parse(text: str) -> dict[str, Entry]:
 @lru_cache
 def entries() -> dict[str, Entry]:
     return parse(CONTENT_FILE.read_text(encoding="utf-8"))
+
+
+_VISUAL = re.compile(r"^\s*\[\[visual:([a-z0-9_]+)\]\]\s*$", re.MULTILINE)
+
+
+def visual_keys(body: str) -> list[str]:
+    return _VISUAL.findall(body)
+
+
+def render_body(body: str, key_prefix: str) -> None:
+    """Markdown with example charts inserted where [[visual:name]] lines appear."""
+    parts = _VISUAL.split(body)
+    for i, part in enumerate(parts):
+        if i % 2 == 0:
+            if part.strip():
+                st.markdown(part)
+        else:
+            fig = visual(part)
+            if fig is not None:
+                st.plotly_chart(
+                    fig,
+                    use_container_width=True,
+                    key=f"{key_prefix}-{part}-{i}",
+                    config={"displayModeBar": False, "staticPlot": True},
+                )
+                st.caption("Example with made-up data, to show the pattern.")
 
 
 def section(key: str) -> Entry:
@@ -215,7 +243,7 @@ def _show(key: str, notes: list[str], symbol: str | None) -> None:
             ("**" + symbol + " right now:**\n\n" if symbol else "")
             + "\n".join(f"- {n}" for n in notes)
         )
-    st.markdown(entry.body)
+    render_body(entry.body, f"dlg-{key}")
     st.caption(f"{DISCLAIMER} See the **Glossary** page for every indicator and metric.")
 
 
@@ -244,10 +272,10 @@ def glossary_page() -> None:
         st.subheader(group)
         for t in groups[group]:
             with st.expander(t.title, expanded=bool(query)):
-                st.markdown(t.body)
+                render_body(t.body, f"term-{t.key}")
     st.divider()
     st.subheader("Chart and page guides")
     for e in entries().values():
         if e.kind == "section" and (not query or query in (e.title + e.body).lower()):
             with st.expander(e.title):
-                st.markdown(e.body)
+                render_body(e.body, f"sec-{e.key}")

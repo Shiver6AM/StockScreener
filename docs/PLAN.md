@@ -57,14 +57,16 @@
 
 ## Phase 3: News ingestion + sentiment
 
-- [ ] `content_items`, `content_ticker_links`, `sources`, `authors` tables
-- [ ] Source registry + UI (add/edit/mute/weight outlets, authors, feeds); seed a default US + Canadian source set
-- [ ] Adapters: Finnhub news, Marketaux, RSS (generic, configurable feeds)
-- [ ] Ticker linking (cashtags, name dictionary, ambiguity rules, `.TO` handling)
-- [ ] Embeddings + near-duplicate grouping (pgvector)
-- [ ] FinBERT sentiment worker; event classification rules
-- [ ] Optional `LLMClient` (Claude) behind a feature flag with a spend cap (off by default)
-- [ ] UI: news feed per stock with sentiment and source; market-wide feed
+- [x] `content_items`, `content_ticker_links`, `sources`, `authors` tables
+- [x] Source registry + UI (add/edit/mute/weight outlets, authors, feeds); seed a default US + Canadian source set
+- [x] Adapters: RSS/Atom (generic, configurable feeds) + Yahoo per-stock news. Finnhub/Marketaux not used (keys needed)
+- [x] Ticker linking (cashtags, name dictionary, ambiguity rules, `.TO` handling)
+- [x] Near-duplicate grouping (SimHash + word containment; pgvector embeddings deferred, ADR 0004)
+- [x] FinBERT sentiment worker; event classification rules
+- [ ] Optional `LLMClient` (Claude) behind a feature flag with a spend cap (off by default): **deferred to a follow-up**
+- [x] UI: news feed per stock with sentiment and source; market-wide feed
+
+**Status:** built; 101 backend tests (feed fixtures, linking, duplicates, events, sentiment, point-in-time signals, admin-only source edits). **Not yet run against the live feeds or real FinBERT** (blocked in the build session); first live run on the server. News history starts on the first run (free feeds carry recent items only).
 
 **Done when:** news for watchlist stocks appears within an hour, deduplicated, with sentiment and event type, and the archive grows daily.
 

@@ -122,3 +122,42 @@ class ApiClient:
             "GET", "/earnings/upcoming", params={"days": days}
         )
         return result
+
+    # --- news ---
+    def news(
+        self, scope: str = "watchlist", days: int = 7, sentiment: str | None = None
+    ) -> list[dict[str, Any]]:
+        params: dict[str, Any] = {"scope": scope, "days": days}
+        if sentiment:
+            params["sentiment"] = sentiment
+        result: list[dict[str, Any]] = self._request("GET", "/news", params=params)
+        return result
+
+    def security_news(self, symbol: str, days: int = 30) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "GET", f"/securities/{symbol}/news", params={"days": days}
+        )
+        return result
+
+    def news_sources(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", "/news/sources")
+        return result
+
+    def add_news_source(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/news/sources", json=body)
+        return result
+
+    def update_news_source(self, source_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("PATCH", f"/news/sources/{source_id}", json=body)
+        return result
+
+    def delete_news_source(self, source_id: int) -> None:
+        self._request("DELETE", f"/news/sources/{source_id}")
+
+    def news_authors(self, source_id: int) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", f"/news/sources/{source_id}/authors")
+        return result
+
+    def update_news_author(self, author_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("PATCH", f"/news/authors/{author_id}", json=body)
+        return result

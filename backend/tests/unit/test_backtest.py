@@ -70,6 +70,35 @@ def test_costs_reduce_returns() -> None:
     assert a.equity[-1].equity > b.equity[-1].equity
     t = b.trades[0]
     assert t.cost_base == pytest.approx(costly.initial_capital / 2)
+    # what costs took is counted
+    assert a.costs == {"commission": 0.0, "slippage": 0.0, "fx_fee": 0.0}
+    closed = [x for x in b.trades if x.exit_reason != "open"]
+    assert b.costs["commission"] == pytest.approx(9.99 * (len(b.trades) + len(closed)), abs=0.02)
+    us = [x for x in b.trades if x.currency == "USD"]
+    assert us and b.costs["fx_fee"] > 0.015 * sum(x.cost_base for x in us) * 0.9
+    assert b.costs["slippage"] > 0
+
+
+def test_heavy_costs_are_flagged() -> None:
+    cfg = swing_default()
+    w = world()
+    prepared = prepare_all(w, cfg)
+    bench = {m: price_series(b) for m, b in w.benchmarks.items()}
+    spec = BacktestSpec(
+        profile_id=1,
+        start=BT_START,
+        end=BT_END,
+        universe="all",
+        strategy=StrategyConfig(min_confidence=0, max_positions=2, fx_fee_pct=5),
+    )
+    rep = portfolio_report(prepared, w.membership, bench, FxTable(w.fx), spec, cfg, RunContext())
+    costs = rep["summary"]["costs"]  # type: ignore[index]
+    assert costs["total"] > 0.1 * spec.strategy.initial_capital
+    texts = " ".join(x["text"] for x in rep["warnings"])  # type: ignore[attr-defined]
+    assert "Trading costs took" in texts and "currency fee" in texts
+    cheap = spec.model_copy(update={"strategy": StrategyConfig(min_confidence=0, max_positions=2)})
+    rep2 = portfolio_report(prepared, w.membership, bench, FxTable(w.fx), cheap, cfg, RunContext())
+    assert "Trading costs took" not in " ".join(x["text"] for x in rep2["warnings"])  # type: ignore[attr-defined]
 
 
 def test_take_profit_and_trailing_stop() -> None:

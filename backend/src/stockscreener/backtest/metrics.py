@@ -151,6 +151,7 @@ def summary(sim: SimResult, initial: float) -> dict[str, object]:
         "turnover": _r(100 * bought / avg_eq / years, 0),  # % of the portfolio bought per year
         "final_equity": _r(values[-1] if values else initial),
         "initial_capital": initial,
+        "costs": {**sim.costs, "total": _r(sum(sim.costs.values()))},
     }
     sc, bc = strat.get("cagr"), bench.get("cagr")
     out["excess_cagr"] = _r(sc - bc) if isinstance(sc, float) and isinstance(bc, float) else None

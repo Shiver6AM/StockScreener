@@ -121,6 +121,7 @@ class SimResult:
     benchmark_market: str
     base_currency: str
     fx_missing: bool = False
+    costs: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
@@ -148,6 +149,10 @@ class _State:
     trades: list[Trade] = field(default_factory=list)
     orders: list[Order] = field(default_factory=list)
     fx_missing: bool = False
+    # what trading cost, in the base currency
+    costs: dict[str, float] = field(
+        default_factory=lambda: {"commission": 0.0, "slippage": 0.0, "fx_fee": 0.0}
+    )
 
 
 def simulate(
@@ -191,6 +196,11 @@ def simulate(
         t.exit_signal_date, t.exit_date, t.exit_price, t.exit_reason = signal, d, price, reason
         t.hold_sessions = pos.held
         t.proceeds_base = to_base(t.shares * price, sec, d) - strategy.commission
+        gross = t.shares * price * rate(sec.ref.currency, d, sec.ref.market)
+        st.costs["commission"] += strategy.commission
+        st.costs["slippage"] += gross * slip / (1 - slip) if slip < 1 else 0.0
+        if sec.ref.currency != base_currency:
+            st.costs["fx_fee"] += gross * fee
         st.cash += t.proceeds_base
         st.trades.append(t)
         st.last_exit[sid] = k
@@ -221,8 +231,11 @@ def simulate(
             if i is None or r is None or budget <= strategy.commission * 2 or budget <= 1.0:
                 continue
             net = budget - strategy.commission
+            st.costs["commission"] += strategy.commission
             if sec.ref.currency != base_currency:
+                st.costs["fx_fee"] += net * fee
                 net *= 1 - fee
+            st.costs["slippage"] += net * slip / (1 + slip)
             price = float(sec.prices.open[i]) * (1 + slip)
             di = sec.scores.index[p.decision_date]
             sc = sec.scores
@@ -380,4 +393,12 @@ def simulate(
         t.proceeds_base = t.shares * pos.last_close * rate(sec.ref.currency, last, sec.ref.market)
         st.trades.append(t)
     st.trades.sort(key=lambda t: (t.entry_date, t.symbol))
-    return SimResult(curve, st.trades, st.orders, bench_market, base_currency, st.fx_missing)
+    return SimResult(
+        curve,
+        st.trades,
+        st.orders,
+        bench_market,
+        base_currency,
+        st.fx_missing,
+        {k: round(v, 2) for k, v in st.costs.items()},
+    )

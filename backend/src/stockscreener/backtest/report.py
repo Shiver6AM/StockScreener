@@ -17,6 +17,7 @@ from stockscreener.markets import MARKETS, Market, display_symbol
 from stockscreener.scoring.catalog import CATEGORIES, GROUP_BY_KEY
 from stockscreener.scoring.config import RATINGS, ModelConfig
 
+COSTS_WARN = 0.1  # costs above 10% of the starting amount get a warning
 MIN_TRADES = 30
 SURVIVORSHIP = {
     "sp500": (
@@ -206,6 +207,30 @@ def warnings(
                     "caution",
                     f"One trade ({top.symbol}, {top.entry_date.isoformat()}) made more than "
                     "half of the total profit; results depend heavily on it.",
+                )
+            )
+        costs = sim.costs
+        paid = sum(costs.values())
+        if paid > COSTS_WARN * spec.strategy.initial_capital:
+            parts = {
+                "fx_fee": "currency conversion",
+                "commission": "commissions",
+                "slippage": "slippage",
+            }
+            worst = max(costs, key=lambda k: costs[k])
+            tip = (
+                " Most of it is the currency fee, charged on every buy and sale in the other "
+                "currency: try the other base currency, a lower fee (e.g. a USD account), or "
+                "fewer, longer trades."
+                if worst == "fx_fee"
+                else " Fewer, longer trades would cut it."
+            )
+            out.append(
+                _warn(
+                    "caution",
+                    f"Trading costs took {paid:,.0f} {spec.base_currency} "
+                    f"({100 * paid / spec.strategy.initial_capital:.0f}% of the starting "
+                    f"amount), mostly {parts[worst]}.{tip}",
                 )
             )
         if sim.fx_missing:

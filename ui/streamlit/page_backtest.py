@@ -39,7 +39,12 @@ EXIT_REASONS = {
 COST_PRESETS: dict[str, dict[str, float] | None] = {
     "Custom": None,
     "No costs (idealised)": {"commission": 0.0, "slippage_bps": 0.0, "fx_fee_pct": 0.0},
-    "Commission-free, 1.5% currency conversion (e.g. Wealthsimple)": {
+    "Commission-free, US stocks held in a USD account": {
+        "commission": 0.0,
+        "slippage_bps": 10.0,
+        "fx_fee_pct": 0.0,
+    },
+    "Commission-free, 1.5% fee on every currency conversion (e.g. Wealthsimple CAD account)": {
         "commission": 0.0,
         "slippage_bps": 10.0,
         "fx_fee_pct": 1.5,
@@ -476,10 +481,19 @@ def _results() -> None:
     )
     log = st.toggle("Log scale", key="bt_log")
     st.plotly_chart(build_equity_curve(res["curve"], blabel, ccy, log), use_container_width=True)
+    verb = "grew to" if (s["final_equity"] or 0) >= s["initial_capital"] else "shrank to"
+    costs = s.get("costs") or {}
+    cost_text = (
+        f" Trading costs took {costs['total']:,.0f} {ccy} (currency fees "
+        f"{costs.get('fx_fee', 0):,.0f}, commissions {costs.get('commission', 0):,.0f}, "
+        f"slippage {costs.get('slippage', 0):,.0f})."
+        if costs.get("total") is not None
+        else ""
+    )
     st.caption(
-        f"{s['initial_capital']:,.0f} {ccy} grew to {s['final_equity']:,.0f} {ccy}. Grey: "
-        f"{blabel} bought and held with the same money. Bottom: how far the portfolio was "
-        "below its previous high."
+        f"{s['initial_capital']:,.0f} {ccy} {verb} {s['final_equity']:,.0f} {ccy}.{cost_text} "
+        f"Grey: {blabel} bought and held with the same money. Bottom: how far the portfolio "
+        "was below its previous high."
     )
 
     tabs = st.tabs(

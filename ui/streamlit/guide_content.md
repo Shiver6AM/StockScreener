@@ -454,7 +454,8 @@ index (SPY for US stocks, XIU for Canadian ones).
   holding time. The defaults suit the model's horizon.
 - **Costs**: commission, *slippage* (paying a little more than the open price when buying, getting
   a little less when selling) and currency conversion fees. Leaving costs out makes results look
-  better than they could have been.
+  better than they could have been. A conversion fee is charged on every buy *and* sale of a stock
+  in the other currency, so with frequent trading it can swamp everything else.
 
 ### Good to know
 - A 5-year test of the S&P 500 takes a few minutes; it runs in the background, so you can leave
@@ -838,7 +839,10 @@ trading costs and, in a taxable account, more taxable gains.
 *Slippage* is the gap between the price you hoped for and the price you got, from the bid/ask
 spread and your own order moving the price. It's set in *basis points* (1 bp = 0.01%). Add the
 broker's commission and, for stocks in the other currency, the conversion fee. Small per trade,
-but they add up fast with frequent trading.
+but they add up fast with frequent trading. Example: with a 1.5% conversion fee, buying a US
+stock from a CAD account and selling it again costs about 3%. A swing strategy making dozens of
+round trips a year loses most of its money to that fee alone. Holding US stocks in a USD account
+avoids it.
 
 <!-- term: survivorship_bias | title: Survivorship bias | group: Backtesting | covers: backtest:survivorship -->
 Testing only on companies that still exist (or are still in an index) today. Companies that went

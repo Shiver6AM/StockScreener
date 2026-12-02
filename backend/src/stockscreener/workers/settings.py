@@ -30,8 +30,9 @@ WEEKDAYS = {0, 1, 2, 3, 4}
 
 
 async def on_startup(ctx: dict[str, Any]) -> None:
-    # Fixed job id: a restart while bootstrap is queued/running doesn't start a second one.
-    await ctx["redis"].enqueue_job("bootstrap", _job_id="bootstrap")
+    # No fixed job id: ARQ remembers finished job ids for an hour, which silently dropped the
+    # bootstrap after quick successive restarts. Duplicates are prevented by a lock instead.
+    await ctx["redis"].enqueue_job("bootstrap")
 
 
 class WorkerSettings:

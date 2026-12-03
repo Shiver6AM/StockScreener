@@ -591,6 +591,42 @@ what each stock returned over the following days, weeks and months. From that it
   the TSX 60 has no join/leave history at all.
 - News signals have little history, so news weights are left alone.
 
+<!-- section: optimizer | title: Optimizer runs -->
+### What it does
+The optimizer is the "leave it running overnight" search. On the **design years** only, it:
+- Tries about two dozen **weightings**: the current model, the research suggestion (if you pick a
+  research run), technical/fundamental mixes, and the model with one group taken out. Each is
+  judged by its information coefficient (IC): how well its scores ranked stocks by what they
+  returned next.
+- Keeps the current weights unless another weighting is clearly better (by at least 0.005 IC,
+  with a t-stat above 2).
+- Tries many **trading rules** (how many stocks to hold, how often to look for new buys, stop
+  loss, longest hold) and **buy/sell score cutoffs**, each as a full day-by-day simulation with
+  trading costs. Rules are judged by the Sharpe ratio after costs.
+- Picks the rules from a **plateau**: a setting whose neighbours also did well, not a lone peak.
+
+Then it checks the winner on the **validation years**, which it never tuned on, and runs the
+overfitting tests: deflated Sharpe, probability of overfitting (PBO), costs doubled, random
+portfolios, a bootstrap and leave-one-year-out. The final holdout years stay unseen.
+
+### How to read it
+- **Acceptance checks**: eight pass/fail rows. Many failures mean the edge probably isn't real.
+- **Heatmaps**: a broad bright area is reassuring. A single bright cell is probably luck.
+- **Weightings**: the design IC is what chose the weights. Validation IC shows whether the
+  choice held up.
+
+### How to use it
+- If the checks look good, save the suggestion as a new model version (old versions are kept),
+  then backtest it with the recommended rules. The page can start that backtest for you.
+- Download `report.md` and `summary.json` and upload them to Claude for a second opinion.
+
+### Watch out for
+- Every setting tried is another look at the same history. The report counts these tries, and
+  the deflated Sharpe allows for them.
+- A quick run on the S&P 500 takes roughly one to three hours, and a full run several hours
+  (leave it overnight). Only one runs at a time.
+- Good past results don't promise future ones. Paper-trade before trusting a model.
+
 <!-- term: moving_averages | title: Moving averages (SMA, EMA) | group: Trend | covers: ind:sma_20, ind:sma_50, ind:sma_200, ind:ema_12, ind:ema_26, signal:trend.price_vs_sma200, signal:trend.sma50_vs_sma200 -->
 The average closing price over the last 20, 50 or 200 trading days, redrawn every day so it
 "moves" with the price. It smooths out daily noise to show the direction. A *simple* average
@@ -923,3 +959,24 @@ Two simple ways to weight signals. *IC-weighted* gives each signal a weight in l
 reliably it predicted returns. *Ridge regression* finds the weights that best predict returns
 while keeping them small and steady. Both are easy to understand and hard to overfit.
 
+<!-- term: deflated_sharpe | title: Deflated Sharpe ratio | group: Research | covers: optimizer:deflated_sharpe, optimizer:trials -->
+If you try enough strategies, one will look great by luck. The *deflated Sharpe* asks how
+likely the winner's Sharpe ratio is to be real, given how many settings were tried and how
+uneven the returns were. Near 1 = probably real. Below 0.95 = it could easily be luck.
+
+<!-- term: pbo | title: Probability of backtest overfitting (PBO) | group: Research | covers: optimizer:pbo -->
+History is cut into pieces, and each setting is ranked on half of them. PBO counts how often
+the best setting on one half then lands in the bottom half on the other half. A low PBO
+(below 0.2) means the winner tends to stay good. Around 0.5 means picking the winner was
+no better than a coin flip.
+
+<!-- term: plateau | title: Plateau (choosing robust settings) | group: Research | covers: optimizer:plateau, optimizer:heatmap -->
+Each setting is scored by the average of itself and its neighbours (one step up or down on
+one setting). The winner is the middle of a broad good area rather than a lone peak. A lone
+peak usually comes from luck in a few trades.
+
+<!-- term: random_portfolios | title: Random portfolios and bootstrap | group: Research | covers: optimizer:random, optimizer:bootstrap, optimizer:leave_year_out -->
+*Random portfolios* use the same stocks and the same rules, but deal the scores out at random
+each day. The real model should beat about 95% of them. The *bootstrap* reshuffles blocks of
+the strategy's own days to give a range of likely results. *Leave-one-year-out* shows the
+result with each year removed, so you can see if one lucky year carried everything.

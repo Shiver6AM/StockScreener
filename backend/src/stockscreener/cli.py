@@ -239,5 +239,84 @@ def research_analyze(
     typer.echo(f"{len(outcome.changes)} suggested weight changes.")
 
 
+optimize_app = typer.Typer(help="Optimizer: search weightings and trading rules, with checks.")
+app.add_typer(optimize_app, name="optimize")
+
+
+@optimize_app.command("run")
+def optimize_run(
+    user_id: int = typer.Option(..., help="Owner (see list-users)."),
+    profile_id: int = typer.Option(..., help="Model to tune (id from the Models page)."),
+    universe: str = typer.Option("sp500", help="sp500 or tsx60."),
+    size: str = typer.Option("full", help="quick or full."),
+    research_run: int | None = typer.Option(None, help="Also try this research run's weights."),
+    out: str | None = typer.Option(None, help="Also write report.md/summary.json here."),
+) -> None:
+    """Run the optimizer now (no queue). Takes hours on the S&P 500."""
+    from stockscreener.db.models import OptimizerRun
+    from stockscreener.optimize.config import OptimizerSpec
+    from stockscreener.optimize.service import execute
+    from stockscreener.scoring import service as scoring
+
+    spec = OptimizerSpec.model_validate(
+        {"universe": universe, "size": size, "research_run_id": research_run}
+    )
+
+    async def _run() -> OptimizerRun | None:
+        async with get_sessionmaker()() as db:
+            pw = await scoring.get_profile(db, user_id, profile_id)
+            run = OptimizerRun(
+                user_id=user_id,
+                profile_id=profile_id,
+                model_version_id=pw.version.id,
+                name=f"{pw.profile.name} v{pw.version.version} (command line)",
+                spec=spec.model_dump(mode="json"),
+                model_config_snapshot=pw.version.config,
+                status="queued",
+            )
+            db.add(run)
+            await db.commit()
+            await execute(db, run.id)
+            return await db.get(OptimizerRun, run.id)
+
+    run = asyncio.run(_run())
+    if run is None or run.status != "done":
+        typer.secho(f"Failed: {run.error if run else 'not found'}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    typer.secho(f"Done: optimizer run {run.id}", fg=typer.colors.GREEN)
+    if out:
+        _write_optimizer(run.id, out)
+
+
+def _write_optimizer(run_id: int, out: str) -> None:
+    import json
+    from pathlib import Path
+
+    from stockscreener.db.models import OptimizerRun
+    from stockscreener.research.report import dumps
+
+    async def _get() -> OptimizerRun | None:
+        async with get_sessionmaker()() as db:
+            return await db.get(OptimizerRun, run_id)
+
+    run = asyncio.run(_get())
+    if run is None or run.status != "done":
+        typer.secho("That run isn't finished.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    d = Path(out)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "summary.json").write_text(dumps(run.summary or {}))
+    (d / "report.md").write_text(run.report or "")
+    (d / "suggested_model.json").write_text(json.dumps(run.suggested_config or {}, indent=1))
+    (d / "strategy.json").write_text(json.dumps(run.strategy or {}, indent=1))
+    typer.echo(f"Wrote report.md, summary.json, suggested_model.json and strategy.json to {d}")
+
+
+@optimize_app.command("export")
+def optimize_export(run_id: int, out: str = typer.Option(".", help="Folder to write to.")) -> None:
+    """Write a finished optimizer run's report, summary, suggested model and rules."""
+    _write_optimizer(run_id, out)
+
+
 if __name__ == "__main__":
     app()

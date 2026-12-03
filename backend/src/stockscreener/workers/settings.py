@@ -20,6 +20,7 @@ from stockscreener.workers.jobs import (
     daily_prices,
     heartbeat,
     news_ingest,
+    optimizer_job,
     research_job,
     resource_monitor,
     score_universe_job,
@@ -47,6 +48,10 @@ async def on_startup(ctx: dict[str, Any]) -> None:
 
     for run_id in await requeue_research():
         await ctx["redis"].enqueue_job("research_job", run_id)
+    from stockscreener.optimize.service import requeue_interrupted as requeue_optimizer
+
+    for run_id in await requeue_optimizer():
+        await ctx["redis"].enqueue_job("optimizer_job", run_id)
 
 
 class WorkerSettings:
@@ -68,6 +73,7 @@ class WorkerSettings:
         score_universe_job,
         func(backtest_job, timeout=6 * 3600),
         func(research_job, timeout=12 * 3600),
+        func(optimizer_job, timeout=24 * 3600),
     ]
     cron_jobs: ClassVar[list[Any]] = [
         cron(heartbeat, second=0, run_at_startup=True),  # every minute

@@ -131,6 +131,7 @@ The full table list is in `SPEC.md` Section 6. Additions: `securities.exchange`,
 | `backup` | Nightly | `pg_dump` → Oracle Object Storage. Keep 14 daily + 8 weekly. |
 | `run_backtest` | On demand from the UI | Queued, with progress reported back to the UI |
 | `research_job` | On demand (Research page or CLI) | Builds the research dataset (Parquet in `RESEARCH_DIR`), scorecard, walk-forward model comparison; one at a time, 12 h timeout |
+| `optimizer_job` | On demand (Optimizer page or CLI) | Searches weightings and trading rules on design years, runs the overfitting checks on validation years; one at a time, 24 h timeout |
 
 ### 4.4 NLP pipeline
 
@@ -180,6 +181,7 @@ def score(security: Security, as_of: datetime, data: PointInTimeView, config: Mo
 - **Look-ahead-bias test suite:** synthetic datasets where any leak of future data changes results in a known, detectable way. These tests must pass in CI.
 - **Implemented (Phase 5)** in `backend/src/stockscreener/backtest/`. Signals are rebuilt from full history (stored signals only cover ~400 days); runs are ARQ jobs stored in `backtest_runs`. Parameter sweeps are not built. Details: `docs/decisions/0006-backtesting-phase5.md`.
 - **Research kit** (`backend/src/stockscreener/research/`): the same causal rebuild and `score()` produce a dataset of every signal's reading and the returns that followed; a signal scorecard and a yearly walk-forward model comparison (linear and gradient-boosted, scikit-learn) run on it with no database, so `stockscreener research analyze` also works on another computer. Runs are stored in `research_runs`. See `docs/MODEL_OPTIMIZATION.md` §10a and ADR 0007.
+- **Optimizer** (`backend/src/stockscreener/optimize/`): two scoring passes in worker processes (every candidate weighting on sample days for IC; the chosen weights daily for simulation), then a grid of `simulate` runs in a process pool, a plateau choice, and checks (deflated Sharpe, PBO, bootstrap, random portfolios, costs doubled). Stored in `optimizer_runs`; the suggestion becomes a new model version only on request. See `docs/MODEL_OPTIMIZATION.md` §10b and ADR 0008.
 
 ### 4.8 API and UI
 

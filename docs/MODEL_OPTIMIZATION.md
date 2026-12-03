@@ -307,7 +307,7 @@ research aid rather than a trading signal.
 | R2 | ✅ *Built 2026-12-03 (research kit).* **Research dataset job** (§4a) + CLI export to Parquet | Everything below runs on it | Medium |
 | R3 | **New signals** from §2: 12-1 momentum, 1-month reversal, sector-relative valuation, gross profitability, opportunistic-insider filter, (later) estimate revisions | Fills the biggest gaps vs the research | Medium |
 | R4 | ✅ *Built 2026-12-03 (research kit).* **Signal scorecard** page (§5 step 1), with scaling comparison (step 2) | See which signals earn their place | Medium |
-| R5 | **Optimizer** (steps 3–5): weight methods, rule grid with heat-maps, trial ledger, deflated Sharpe, PBO. Writes the result as a **new model version** (never overwriting) | The systematic loop, with the guard-rails built in | Large |
+| R5 | ✅ *Built 2026-12-03.* **Optimizer** (steps 3–5): weight methods, rule grid with heat-maps, trial ledger, deflated Sharpe, PBO. Writes the result as a **new model version** (never overwriting) | The systematic loop, with the guard-rails built in | Large |
 | R6 | **Holdout lock**: the app refuses to show holdout-period results until you deliberately unlock them once, and records that you did | Protects you from peeking | Small |
 | R0 | ✅ *Built 2026-12-02.* **Fixes to the shipped Backtest Lab** (§11): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
 | R7 | **Survivorship fix** (§4b): removed index members, delisted prices, coverage per year | Required before trusting pre-2016 years | Medium |
@@ -317,8 +317,8 @@ research aid rather than a trading signal.
 Every piece extends the look-ahead test suite, as for the backtester.
 
 **Suggested order:** R0 and R1 (both done) first (R1 because every week of delay is lost data).
-Then the **research kit** (§10: R2 + R4 + R8 together, done). Then R3 → R7 (before relying on early
-years) → R5 → R6. R9 only if the earlier steps show there's something to find. R1 + R2 + R4 give useful answers on their own. Your manual tuning in the
+Then the **research kit** (§10: R2 + R4 + R8 together, done). Then R5 (done 2026-12-03), then R3 → R7
+(before relying on early years) → R6. R9 only if the earlier steps show there's something to find. R1 + R2 + R4 give useful answers on their own. Your manual tuning in the
 Backtest Lab can continue meanwhile.
 
 ## 9. Who does what
@@ -414,6 +414,44 @@ Code in `backend/src/stockscreener/research/`; ADR `docs/decisions/0007-research
   plus `suggested_model.json`. The trial count (finished backtests + research runs) is in
   both.
 - **Not built yet:** the holdout lock (R6), the survivorship fix (R7), new signals (R3).
+
+### 10b. The optimizer (R5), as built (2026-12-03)
+
+Code in `backend/src/stockscreener/optimize/`; ADR `docs/decisions/0008-optimizer.md`. An
+optimizer run is a background job (Optimizer page, or `stockscreener optimize run`), one at a
+time, stored in `optimizer_runs`. It uses the research splits (design / validation, with the
+embargo); the holdout is never touched (until R6 exists, keep `validation_end` before it).
+
+1. **Weightings** (`weights.py`, pass 1 in `panel.py`): every 5th session, each stock is scored
+   with every candidate: the current model, the research suggestion (if a research run is
+   picked), technical/fundamental mixes 20/80 to 80/20, and the newest base with one group left
+   out (news groups excepted). Stress versions (each category ±20%) show sensitivity and are
+   never chosen. Each candidate's composite IC (at the model's horizon) is measured on design
+   years. A candidate replaces the current weights only if it beats them by ≥ 0.005 IC with a
+   paired Newey-West t > 2.
+2. **Daily scores** (pass 2): the chosen weights are scored on every session with a low Buy
+   cutoff ("permissive"), so each trial can set its own cutoff while the model's own rules
+   (confidence, liquidity, earnings blackout) still hold buys back as live. The current model
+   is scored too, for comparison.
+3. **Trading rules** (`rules.py`, `search.py`): a grid of stocks held × look-for-buys interval ×
+   stop loss × longest hold (16 settings quick, 108 full; different for swing and long-term),
+   each a full `simulate` run on design years with costs, judged by Sharpe after costs. The
+   winner is chosen from a **plateau** (each setting averaged with its neighbours one step
+   away). Then buy/sell cutoffs (the model's own and the levels the top 20/10/5% and top
+   half/30% of design scores reached) are tried around it, chosen the same way.
+4. **Checks** (`checks.py`): deflated Sharpe over every rules trial, PBO (CSCV, 10 blocks),
+   block bootstrap, leave-one-year-out (design); then on validation years: the chosen rules,
+   the same with costs doubled, the current model, and random portfolios (each day's scores
+   dealt at random among the same stocks). §6's checks are reported pass/fail (the holdout row
+   is left out; one market at a time).
+5. **Outputs** (`report.py`): `report.md`, `summary.json` (~12 KB), the suggested model (chosen
+   weights + chosen cutoffs as Buy/Sell thresholds; saved as a new version only on request)
+   and the recommended `StrategyConfig` (the page can start a validation-year backtest with
+   it). Every setting tried counts towards the trial total in later reports.
+
+`tests/lookahead/test_optimizer_pit.py` changes everything published after the last design
+session and requires the chosen weights, the design IC table, every design simulation, the
+chosen rules and cutoffs to stay identical.
 
 ## 11. Second pass: gaps found and how the plan changed
 

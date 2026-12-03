@@ -179,7 +179,10 @@ Plan and research in `docs/MODEL_OPTIMIZATION.md`. Pieces need approval one by o
 - [x] Research kit (R2 dataset + R4 signal scorecard + R8 gradient-boosting comparison):
   Research page, `research_job`, `stockscreener research run|export|analyze`, report.md +
   summary.json (< 30 KB) + suggested model version, look-ahead tests — 2026-12-03
-- [ ] R3, R5, R6, R7, R9: not approved yet
+- [x] R5 optimizer: Optimizer page, `optimizer_job`, `stockscreener optimize run|export`;
+  weightings by design IC, trading rules and cutoffs by simulated Sharpe from a plateau,
+  overfitting checks, suggested model version + recommended backtest rules (ADR 0008)
+- [ ] R3, R6, R7, R9: not approved yet
 
 ## Working agreements
 

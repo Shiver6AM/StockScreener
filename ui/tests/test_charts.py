@@ -109,6 +109,9 @@ def test_backtest_charts() -> None:
     }
     fig = build_equity_curve(curve, "SPY", "CAD", log=True)
     assert len(fig.data) == 3 and fig.layout.yaxis.type == "log"
+    # old runs have no equal-weight series; new ones add a dotted line
+    with_ew = build_equity_curve({**curve, "benchmark_ew": [100.0, 101.0, 103.0]}, "SPY", "CAD")
+    assert len(with_ew.data) == 4 and with_ew.data[1].line.dash == "dot"
     years = [
         {"year": 2024, "strategy": 5.0, "benchmark": 3.0, "partial": True},
         {"year": 2025, "strategy": 1.0, "benchmark": 2.0, "partial": False},

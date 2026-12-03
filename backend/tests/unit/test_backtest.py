@@ -178,3 +178,85 @@ def test_reports_are_json_ready(cfg) -> None:  # type: ignore[no-untyped-def]
     json.dumps(tm)
     assert len(tm["rows"]) == 4  # type: ignore[arg-type]
     assert all(r["returns"]["5"] is not None for r in tm["rows"])  # type: ignore[index, union-attr]
+
+
+def test_equal_weight_benchmark_is_the_average_member_return() -> None:
+    from tests.backtest_helpers import World
+
+    w = world()
+    us = World(inputs=w.inputs[:2], benchmarks=w.benchmarks, fx=w.fx)  # AAA, BBB (USD)
+    prepared, res = run(us, base="USD")
+    pts = res.equity
+    assert pts[0].benchmark_ew == pytest.approx(100_000)
+    for k in (1, 50, len(pts) - 1):
+        d, prev = pts[k].date, pts[k - 1].date
+        rets = []
+        for p in prepared:
+            i, j = p.prices.index[d], p.prices.index[prev]
+            rets.append(float(p.prices.close[i]) / float(p.prices.close[j]) - 1)
+        assert pts[k].benchmark_ew == pytest.approx(
+            pts[k - 1].benchmark_ew * (1 + sum(rets) / 2)  # type: ignore[operator]
+        )
+    s = series_stats([p.date for p in pts], [p.benchmark_ew or 0.0 for p in pts])
+    assert s["total_return"] is not None
+
+
+def test_newey_west_corrects_for_overlapping_samples() -> None:
+    from stockscreener.backtest.attribution import newey_west_t, overlap_lags
+
+    assert overlap_lags(20, 5) == 3 and overlap_lags(5, 5) == 0 and overlap_lags(63, 5) == 12
+    rng = np.random.default_rng(7)
+    iid = rng.normal(0.02, 0.1, 4000)
+    plain = float(iid.mean() / iid.std(ddof=1) * np.sqrt(iid.size))
+    # no overlap: about the same as the plain t-stat
+    assert newey_west_t(iid, 0) == pytest.approx(plain, rel=0.01)
+    # overlapping 4-period sums sampled every period: plain t is ~2x too high
+    over = np.convolve(rng.normal(0.005, 0.05, 4003), np.ones(4), mode="valid")
+    naive = float(over.mean() / over.std(ddof=1) * np.sqrt(over.size))
+    nw = newey_west_t(over, overlap_lags(4, 1))
+    assert nw is not None and 1.6 < naive / nw < 2.4
+
+
+def test_a_missing_price_does_not_poison_the_equal_weight_series() -> None:
+    import math
+
+    from stockscreener.backtest.simulate import SimSecurity, simulate
+    from tests.backtest_helpers import World, prepare_benchmark
+
+    w = world()
+    us = World(inputs=w.inputs[:2], benchmarks=w.benchmarks, fx=w.fx)
+    prepared = prepare_all(us, swing_default())
+    k = prepared[0].prices.index[prepared[0].scores.dates[100]]
+    prepared[0].prices.close[k] = float("nan")  # a bad bar mid-test
+    sims = [SimSecurity(p.ref, p.ref.symbol, p.prices, p.scores, None) for p in prepared]
+    bench = {m: prepare_benchmark(b) for m, b in us.benchmarks.items()}
+    res = simulate(
+        sims, bench, FxTable(us.fx), StrategyConfig(min_confidence=0), BT_START, BT_END, "USD"
+    )
+    assert all(p.benchmark_ew is not None and math.isfinite(p.benchmark_ew) for p in res.equity)
+
+
+def test_results_are_made_json_safe_for_postgres() -> None:
+    from stockscreener.backtest.service import json_safe
+
+    got = json_safe({"a": [1.0, float("nan"), {"b": float("inf")}], "c": ("x", 2)})
+    assert got == {"a": [1.0, None, {"b": None}], "c": ["x", 2]}
+    json.dumps(got, allow_nan=False)
+
+
+def test_price_series_skips_bars_without_a_usable_close() -> None:
+    import math
+
+    import polars as pl
+
+    from stockscreener.markets import Market
+
+    bars = synthetic_bars(Market.US, date(2024, 1, 2), date(2024, 1, 16))
+    n = bars.height
+    bad_day = bars.get_column("date")[4]
+    bars = bars.with_columns(
+        pl.when(pl.col("date") == bad_day).then(None).otherwise(pl.col("close")).alias("close")
+    )
+    ps = price_series(bars)
+    assert bad_day not in ps.index and len(ps.dates) == n - 1
+    assert all(math.isfinite(x) for x in [*ps.open, *ps.high, *ps.low, *ps.close])

@@ -260,7 +260,8 @@ def build_score_history(
 
 
 # --- backtests ---------------------------------------------------------------------------
-STRATEGY, BENCH = "#2563eb", "#94a3b8"
+STRATEGY, BENCH, BENCH_EW = "#2563eb", "#94a3b8", "#0f766e"
+EW_LABEL = "Same stocks, equal weight"
 SERIES = ["#2563eb", "#f59e0b", "#16a34a", "#db2777", "#7c3aed", "#0891b2"]
 
 
@@ -281,6 +282,17 @@ def build_equity_curve(
         row=1,
         col=1,
     )
+    if any(curve.get("benchmark_ew") or []):
+        fig.add_trace(
+            go.Scatter(
+                x=curve["dates"],
+                y=curve["benchmark_ew"],
+                name=EW_LABEL,
+                line={"color": BENCH_EW, "width": 1.2, "dash": "dot"},
+            ),
+            row=1,
+            col=1,
+        )
     fig.add_trace(
         go.Scatter(
             x=curve["dates"],
@@ -331,6 +343,15 @@ def build_yearly(years: list[dict[str, Any]], benchmark_label: str) -> go.Figure
             ),
         ]
     )
+    if any(y.get("benchmark_ew") is not None for y in years):
+        fig.add_trace(
+            go.Bar(
+                x=labels,
+                y=[y.get("benchmark_ew") for y in years],
+                name=EW_LABEL,
+                marker_color=BENCH_EW,
+            )
+        )
     fig.update_layout(
         barmode="group",
         height=300,

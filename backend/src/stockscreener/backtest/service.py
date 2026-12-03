@@ -3,11 +3,13 @@ rebuild and score it (in worker processes), simulate, and store the report."""
 
 import asyncio
 import logging
+import math
 import multiprocessing
 from collections.abc import Awaitable, Callable, Sequence
 from concurrent.futures import Executor, ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
 
 import polars as pl
 from sqlalchemy import func, or_, select
@@ -322,7 +324,15 @@ async def execute(db: AsyncSession, run_id: int) -> None:
                 results = event_report(prepared, benchmarks, spec, config, ctx)
             else:
                 results = time_machine_report(prepared, benchmarks, spec, config, ctx)
-            run.results, run.status, run.progress, run.stage = results, "done", 1.0, "Done"
+            run.results, run.status, run.progress, run.stage = (
+                json_safe(results),
+                "done",
+                1.0,
+                "Done",
+            )
+            run.finished_at = datetime.now(UTC)
+            await db.commit()
+            return
         except Exception as exc:
             log.exception("backtest %s failed", run_id)
             await db.rollback()
@@ -340,6 +350,17 @@ async def execute(db: AsyncSession, run_id: int) -> None:
             run.stage = "Failed"
         run.finished_at = datetime.now(UTC)
         await db.commit()
+
+
+def json_safe(x: Any) -> Any:
+    """Postgres JSON rejects NaN and infinity: store them as null (shown as "-")."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: json_safe(v) for k, v in x.items()}
+    if isinstance(x, list | tuple):
+        return [json_safe(v) for v in x]
+    return x
 
 
 async def count_running(db: AsyncSession, user_id: int) -> int:

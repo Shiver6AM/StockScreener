@@ -469,12 +469,17 @@ index (SPY for US stocks, XIU for Canadian ones).
   ups and downs endured), the worst drop from a high (*max drawdown*), number of trades and the
   share that made money, and how much of the time money was invested.
 - **The chart**: the portfolio's value (blue) against the index bought and held with the same
-  money (grey). Below it, how far the portfolio was under its previous high at each point.
+  money (grey), and the same stocks held in equal amounts (dotted). Below it, how far the
+  portfolio was under its previous high at each point.
 
 [[visual:backtest_example]]
 
 ### What to look for
 - Beating the index **after costs**, with drops you could live with.
+- Beating the **equal-weight line** too. The strategy splits its money equally, but the index
+  weights by company size, so in years when a few giants lead (like 2023–2024), any
+  equal-weight portfolio lags the index. Beating the dotted line means the picks were good, not
+  just the weighting.
 - Results that hold up in the **later part** of the period and in most years (Year by year tab),
   not just one lucky stretch.
 - Enough trades (dozens, ideally hundreds) for the result to mean something.
@@ -860,7 +865,9 @@ to be suspicious of the best of many tries.
 On a given day, rank all stocks by a score and by their return over the next weeks, and measure how
 well the two rankings agree (from −1 to +1). The average over many days is the IC. 0 means the
 score was no help; even 0.03 to 0.05 is a meaningful edge in practice. The *t-stat* in the hover
-text says how reliable that average is (above about 2 is unlikely to be pure luck).
+text says how reliable that average is: above about 2 is a hint, above 3 is convincing. It's
+corrected for overlap: returns over 20 days measured every 5 days share most of their days,
+which would otherwise make the t-stat look about twice as sure as it should.
 
 <!-- term: event_study | title: Event study | group: Backtesting | covers: backtest:event_study -->
 Measuring what prices did, on average, in the days after a kind of event, across many stocks and

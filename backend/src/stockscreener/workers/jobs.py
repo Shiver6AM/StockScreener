@@ -28,6 +28,7 @@ from stockscreener.ingestion.news import ingest_news, securities_with_recent_new
 from stockscreener.ingestion.news_signals import compute_news_signals
 from stockscreener.ingestion.prices import ingest_prices
 from stockscreener.ingestion.signals import compute_signals
+from stockscreener.ingestion.snapshots import collect_snapshots
 from stockscreener.ingestion.tracking import save_usage, track_job
 from stockscreener.ingestion.universes import ensure_benchmarks, sync_universe
 from stockscreener.markets import display_symbol
@@ -97,6 +98,7 @@ async def daily_prices(ctx: dict[str, Any]) -> dict[str, Any]:
             securities=report.securities,
             rows_written=report.rows_written,
             full_refetches=report.full_refetches,
+            history_extended=len(report.history_extended),
             missing=report.missing[:100],
             notes=report.notes[:200],
         )
@@ -245,6 +247,33 @@ async def yahoo_fundamentals(ctx: dict[str, Any]) -> dict[str, Any]:
             db, [s for s in secs if s.id in report.changed_ids], report.changed_ids
         )
         job.details["signals_written"] = signals
+    return job.details
+
+
+async def analyst_snapshots(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Weekday evenings: snapshot analyst estimates, revisions, recommendations, price targets
+    and short interest (no free history exists, so the app builds its own)."""
+    yahoo = YahooFundamentals(min_interval=1.5)
+    async with track_job("analyst_snapshots") as job, get_sessionmaker()() as db:
+        secs = await tracked_securities(db)
+        report = await collect_snapshots(db, yahoo, secs)
+        job.details.update(
+            securities=report.securities,
+            stored=report.stored,
+            with_estimates=report.with_estimates,
+            with_short_interest=report.with_short_interest,
+            no_data=len(report.empty),
+            no_data_examples=report.empty[:50],
+            yahoo_requests=yahoo.requests,
+            yahoo_errors=yahoo.errors,
+        )
+        for w in report.warnings[:100]:
+            job.warn(w)
+        if report.securities and report.stored < report.securities // 2:
+            job.warn(
+                f"Only {report.stored} of {report.securities} securities returned analyst "
+                "data; Yahoo may be blocking requests"
+            )
     return job.details
 
 

@@ -29,7 +29,7 @@ TEST_REDIS_URL=redis://localhost:6380/0 uv run pytest   # + integration (DB is W
 uv run alembic upgrade head                   # migrations (uses DATABASE_URL)
 uv run alembic revision -m "..."              # new migration; then edit by hand, keep models in sync
 uv run stockscreener --help                   # admin CLI (create-user, list-users, db-check)
-uv run stockscreener data bootstrap|universes|prices|fx|signals|sec|yahoo-fundamentals|news|scores   # run data jobs now
+uv run stockscreener data bootstrap|universes|prices|fx|signals|sec|yahoo-fundamentals|snapshots|news|scores   # run data jobs now
 
 # UI (from ui/)
 uv sync && uv run streamlit run streamlit/app.py   # needs API_BASE_URL (default http://localhost:8000)
@@ -51,6 +51,8 @@ The look-ahead-bias suite (`tests/lookahead`) must always pass; extend it with a
 - Scoring: `scoring/` (catalog = signal → group → category, config = `ModelConfig` + default profiles, pit = `PitData`/`PointInTimeView`, engine = `score()`, data = DB loader, service = profiles/versions/live/history/`score_universe`), `api/routers/scoring.py` (`/models…`, `/securities/{s}/score`, `/score-history`, `/scores/watchlist/{id}`, `/screener`). Model versions are append-only; see ADR 0005.
 - Backtesting: `backtest/` (config = `StrategyConfig`/`BacktestSpec`, history = rebuild signals from full history + `score_series`, simulate = next-open fills/stops/costs/CAD-USD, metrics, attribution = IC/by-rating/by-driver, events = event study, report = coverage/warnings/time machine, service = DB loading + process pool + `execute`), `api/routers/backtests.py`, `ui/streamlit/page_backtest.py`. Signals used by backtests must stay causal (`tests/lookahead/test_signal_causality.py`). See ADR 0006.
 - Guide/glossary text lives in `ui/streamlit/guide_content.md`; `tests/unit/test_guide_coverage.py` fails if any indicator/event/signal/metric lacks a glossary entry, so add one with every new signal.
+- Analyst snapshots (R1, `docs/MODEL_OPTIMIZATION.md` §4c): `ingestion/snapshots.py` + `YahooFundamentals.analyst_snapshot`, tables `analyst_snapshots`/`estimate_snapshots`, one row per market-local day; read them point-in-time by `fetched_at`. Not used in scoring yet. An empty Yahoo answer is never stored (yfinance hides blocked requests).
+- Price history: `PRICE_HISTORY_YEARS` (default 20). `securities.history_from` records how far back was requested; a larger setting re-downloads each history once. USD/CAD before 2017 is Bank of Canada's legacy noon rate (from 2007-05-01).
 - Signals: continuous (last ~400 days) + events (full history), score −1..+1, `available_at` = session close. Writes are incremental; pass `full_ids` after a price re-fetch.
 - Tests use recorded fixtures in `tests/fixtures/` (yfinance CSVs, Bank of Canada JSON, trimmed Wikipedia tables) and `tests/helpers.FakePriceProvider`. No live calls in tests.
 - `infra/`: Compose stack, Dockerfiles (multi-arch), `oracle/` deploy guide and scripts (incl. `retry-create.sh`; `auto-update.sh` + `install-auto-update.sh` = systemd timer that deploys `main` after its GitHub checks pass, so merging to `main` deploys).

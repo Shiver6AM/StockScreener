@@ -123,7 +123,7 @@ async def chart(
     db: DbSession,
     _user: CurrentUser,
     symbol: str,
-    days: Annotated[int, Query(ge=20, le=3700)] = 365,
+    days: Annotated[int, Query(ge=20, le=7400)] = 365,
 ) -> dict[str, Any]:
     """Prices, indicators and detected events for the last `days` calendar days.
     Indicators are computed on the full history so long averages are warmed up."""

@@ -78,6 +78,9 @@ class Security(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     listed_on: Mapped[date | None] = mapped_column(Date)
     delisted_on: Mapped[date | None] = mapped_column(Date)
+    # Earliest date daily prices were requested from. When PRICE_HISTORY_YEARS reaches further
+    # back, the history is downloaded again once.
+    history_from: Mapped[date | None] = mapped_column(Date)
 
 
 class UniverseList(Base):
@@ -286,6 +289,77 @@ class EarningsEvent(Base):
     revenue_estimate: Mapped[float | None] = mapped_column(Float)
     source: Mapped[str] = mapped_column(String(16))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AnalystSnapshot(Base):
+    """What Yahoo showed for a stock on one day: recommendation counts, price targets and short
+    interest. Yahoo has no history for these, so the app keeps its own (one row per day;
+    `fetched_at` is when it became known)."""
+
+    __tablename__ = "analyst_snapshots"
+
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    snapshot_date: Mapped[date] = mapped_column(Date, primary_key=True)  # market-local date
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    strong_buy: Mapped[int | None] = mapped_column(Integer)
+    buy: Mapped[int | None] = mapped_column(Integer)
+    hold: Mapped[int | None] = mapped_column(Integer)
+    sell: Mapped[int | None] = mapped_column(Integer)
+    strong_sell: Mapped[int | None] = mapped_column(Integer)
+    recommendation_mean: Mapped[float | None] = mapped_column(Float)
+    analysts: Mapped[int | None] = mapped_column(Integer)
+    target_mean: Mapped[float | None] = mapped_column(Float)
+    target_median: Mapped[float | None] = mapped_column(Float)
+    target_high: Mapped[float | None] = mapped_column(Float)
+    target_low: Mapped[float | None] = mapped_column(Float)
+    quote_currency: Mapped[str | None] = mapped_column(String(3))
+    shares_short: Mapped[float | None] = mapped_column(Float)
+    shares_short_prior: Mapped[float | None] = mapped_column(Float)
+    short_date: Mapped[date | None] = mapped_column(Date)
+    short_ratio: Mapped[float | None] = mapped_column(Float)
+    short_pct_float: Mapped[float | None] = mapped_column(Float)
+    short_pct_outstanding: Mapped[float | None] = mapped_column(Float)
+    float_shares: Mapped[float | None] = mapped_column(Float)
+    most_recent_quarter: Mapped[date | None] = mapped_column(Date)
+    next_fiscal_year_end: Mapped[date | None] = mapped_column(Date)
+    source: Mapped[str] = mapped_column(String(16))
+
+
+class EstimateSnapshot(Base):
+    """Daily snapshot of the consensus estimates for one forecast period ("0q" current
+    quarter, "+1q", "0y" current fiscal year, "+1y"), with the revision trend Yahoo shows."""
+
+    __tablename__ = "estimate_snapshots"
+
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    snapshot_date: Mapped[date] = mapped_column(Date, primary_key=True)
+    period: Mapped[str] = mapped_column(String(4), primary_key=True)
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    eps_avg: Mapped[float | None] = mapped_column(Float)
+    eps_low: Mapped[float | None] = mapped_column(Float)
+    eps_high: Mapped[float | None] = mapped_column(Float)
+    eps_year_ago: Mapped[float | None] = mapped_column(Float)
+    eps_analysts: Mapped[int | None] = mapped_column(Integer)
+    eps_growth: Mapped[float | None] = mapped_column(Float)
+    revenue_avg: Mapped[float | None] = mapped_column(Float)
+    revenue_low: Mapped[float | None] = mapped_column(Float)
+    revenue_high: Mapped[float | None] = mapped_column(Float)
+    revenue_analysts: Mapped[int | None] = mapped_column(Integer)
+    revenue_growth: Mapped[float | None] = mapped_column(Float)
+    eps_current: Mapped[float | None] = mapped_column(Float)
+    eps_7d_ago: Mapped[float | None] = mapped_column(Float)
+    eps_30d_ago: Mapped[float | None] = mapped_column(Float)
+    eps_60d_ago: Mapped[float | None] = mapped_column(Float)
+    eps_90d_ago: Mapped[float | None] = mapped_column(Float)
+    up_7d: Mapped[int | None] = mapped_column(Integer)
+    up_30d: Mapped[int | None] = mapped_column(Integer)
+    down_7d: Mapped[int | None] = mapped_column(Integer)
+    down_30d: Mapped[int | None] = mapped_column(Integer)
+    currency: Mapped[str | None] = mapped_column(String(3))
 
 
 class InsiderTransaction(Base):

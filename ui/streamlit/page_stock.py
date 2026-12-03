@@ -16,6 +16,7 @@ RANGES = {
     "2 years": 730,
     "5 years": 1826,
     "10 years": 3653,
+    "20 years": 7305,
 }
 GROUP_LABELS = {
     "trend": "Trend",

@@ -124,6 +124,12 @@ def data_yahoo_fundamentals() -> None:
     _run_job("yahoo_fundamentals")
 
 
+@data_app.command("snapshots")
+def data_snapshots() -> None:
+    """Snapshot analyst estimates, recommendations and short interest now."""
+    _run_job("analyst_snapshots")
+
+
 @data_app.command("news")
 def data_news() -> None:
     """Fetch news now and refresh news signals."""

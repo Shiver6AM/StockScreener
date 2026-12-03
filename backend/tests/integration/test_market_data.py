@@ -109,6 +109,50 @@ async def test_split_triggers_full_refetch(db: AsyncSession) -> None:
     assert first == pytest.approx(adjusted.get_column("close")[0])
 
 
+async def test_raising_history_years_refetches_once(
+    db: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After PRICE_HISTORY_YEARS goes up, existing securities get their longer history once."""
+    from stockscreener.config import get_settings
+
+    ref = SymbolRef("LONG", Market.US)
+    young = SymbolRef("YNG", Market.US)  # listed recently: nothing older exists
+    p = FakePriceProvider(
+        {
+            ref: synthetic_bars(Market.US, date(2015, 1, 2), date(2021, 12, 31)),
+            young: synthetic_bars(Market.US, date(2020, 6, 1), date(2021, 12, 31)),
+        }
+    )
+    await apply_membership(db, "sp500", [_entry("LONG"), _entry("YNG")])
+    secs = await tracked_securities(db)
+    monkeypatch.setenv("PRICE_HISTORY_YEARS", "2")
+    get_settings.cache_clear()
+    try:
+        await ingest_prices(db, _router(p), secs, now=NOW)
+        first = await db.scalar(select(func.min(PriceBar.date)))
+        assert first is not None and first >= date(2019, 12, 1)
+
+        monkeypatch.setenv("PRICE_HISTORY_YEARS", "5")
+        get_settings.cache_clear()
+        report = await ingest_prices(db, _router(p), secs, now=NOW)
+        assert sorted(report.history_extended) == ["LONG", "YNG"]
+        assert len(report.refetched_ids) == 2  # signals get recomputed in full
+        long_sec = await db.scalar(select(Security).where(Security.symbol == "LONG"))
+        assert long_sec is not None
+        first = await db.scalar(
+            select(func.min(PriceBar.date)).where(PriceBar.security_id == long_sec.id)
+        )
+        assert first is not None and first <= date(2017, 1, 10)
+
+        p.calls.clear()
+        report = await ingest_prices(db, _router(p), secs, now=NOW)
+        assert report.history_extended == [] and report.refetched_ids == set()
+        assert all(start >= date(2021, 12, 1) for _, start, _ in p.calls)  # incremental
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+
+
 async def test_signals_stored_point_in_time(db: AsyncSession, provider: FakePriceProvider) -> None:
     await apply_membership(db, "sp500", [_entry("AAPL")])
     await ensure_benchmarks(db)
@@ -127,16 +171,31 @@ async def test_fx_ingest_and_lookup(db: AsyncSession) -> None:
     class FakeFx:
         name = "fakefx"
 
+        noon_calls = 0
+
         async def usd_cad(self, start: date, end: date) -> pl.DataFrame:
             return pl.DataFrame(
                 {"date": [date(2026, 11, 27), date(2026, 11, 30)], "rate": [1.40, 1.41]}
             )
 
-    assert await ingest_fx(db, FakeFx(), today=date(2026, 12, 1)) == 2
-    assert await ingest_fx(db, FakeFx(), today=date(2026, 12, 1)) == 2  # upsert, no dupes
-    assert await db.scalar(select(func.count()).select_from(FxRate)) == 2
+        async def usd_cad_noon(self, start: date, end: date) -> pl.DataFrame:
+            self.noon_calls += 1
+            assert end < date(2017, 1, 3)
+            # overlaps the main series on its first day: the main series must win
+            return pl.DataFrame(
+                {"date": [date(2007, 5, 1), date(2016, 12, 30)], "rate": [1.1089, 1.3427]}
+            )
+
+    fx = FakeFx()
+    assert await ingest_fx(db, fx, today=date(2026, 12, 1)) == 4  # + legacy noon rates
+    assert await ingest_fx(db, fx, today=date(2026, 12, 1)) == 2  # upsert; noon loaded once
+    assert fx.noon_calls == 1
+    assert await db.scalar(select(func.count()).select_from(FxRate)) == 4
     assert await usd_cad_on(db, date(2026, 11, 29)) == 1.40  # weekend -> Friday's rate
-    assert await usd_cad_on(db, date(2026, 11, 1)) is None
+    assert await usd_cad_on(db, date(2026, 11, 1)) == 1.3427  # last rate before (2016)
+    assert await usd_cad_on(db, date(2007, 4, 30)) is None
+    noon = await db.scalar(select(FxRate.source).where(FxRate.date == date(2007, 5, 1)))
+    assert noon == "fakefx_noon"
 
 
 async def _login(client: httpx.AsyncClient, db: AsyncSession, email: str) -> dict[str, str]:

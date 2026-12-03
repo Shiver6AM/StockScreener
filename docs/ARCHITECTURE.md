@@ -119,8 +119,9 @@ The full table list is in `SPEC.md` Section 6. Additions: `securities.exchange`,
 | `ingest_news` | Every 30–60 min, 6:00–22:00 | Watchlist tickers plus market-wide feeds |
 | `ingest_social` | Hourly | Watchlist tickers, configured subreddits |
 | `analyze_content` | After each ingest | Entity linking → dedup → FinBERT sentiment → event classification (rules, or Claude if enabled) |
-| `ingest_prices` | ~18:00 on NYSE/TSX trading days | Incremental. Handles splits and dividends. |
-| `ingest_fx` | Daily | Bank of Canada publishes daily rates |
+| `ingest_prices` | ~18:00 on NYSE/TSX trading days | Incremental. Handles splits and dividends. `PRICE_HISTORY_YEARS` (default 20) sets the backfill; raising it re-downloads each history once (`securities.history_from`). |
+| `ingest_fx` | Daily | Bank of Canada publishes daily rates (legacy noon rate fills 2007-05 to 2016) |
+| `analyst_snapshots` | Weekdays 22:20 | Yahoo estimates, revisions, recommendations, targets, short interest → `analyst_snapshots`, `estimate_snapshots` (no free history exists, so the app keeps its own) |
 | `ingest_filings` | Every 2–4 h | EDGAR submissions and Form 4 for the universe |
 | `compute_technicals` | After `ingest_prices` | Indicators and patterns → `signals` |
 | `compute_fundamentals` | After `ingest_filings` | Metrics → `signals` |

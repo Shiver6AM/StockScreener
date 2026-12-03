@@ -1,10 +1,12 @@
-"""Daily price ingestion: 10-year backfill, then incremental updates.
+"""Daily price ingestion: a backfill of PRICE_HISTORY_YEARS, then incremental updates.
 
 Rules:
 - Each run fetches from (last stored date - OVERLAP) to the last completed session.
 - If the fetched data contains a new split, or overlapping closes changed (a provider
   re-adjusted history), the security's full history is re-fetched and replaced.
 - Bad rows (non-positive prices, high < low) are dropped and reported.
+- If PRICE_HISTORY_YEARS is raised, each security's history is downloaded again once, from
+  the new start (`Security.history_from` remembers how far back was requested).
 """
 
 import logging
@@ -29,6 +31,17 @@ OVERLAP_DAYS = 7
 REVISION_TOLERANCE = 0.005  # 0.5% change in an overlapping close => history was revised
 SUSPICIOUS_JUMP = 0.5  # >50% day move without a split gets flagged
 CHUNK = 40
+HISTORY_SLACK_DAYS = 30  # history already starting within this of the target counts as complete
+
+
+def needs_longer_history(sec: Security, has_bars: bool, backfill_start: date) -> bool:
+    """True when the stored history was requested from a later date than the setting asks
+    for (e.g. after raising PRICE_HISTORY_YEARS from 10 to 20)."""
+    if not has_bars:
+        return False  # a first backfill happens anyway
+    if sec.history_from is None:
+        return True
+    return sec.history_from > backfill_start + timedelta(days=HISTORY_SLACK_DAYS)
 
 
 @dataclass
@@ -36,6 +49,7 @@ class IngestReport:
     securities: int = 0
     rows_written: int = 0
     full_refetches: list[str] = field(default_factory=list)
+    history_extended: list[str] = field(default_factory=list)
     refetched_ids: set[int] = field(default_factory=set)
     notes: list[str] = field(default_factory=list)  # informational, e.g. big real moves
     missing: list[str] = field(default_factory=list)
@@ -129,8 +143,13 @@ async def ingest_prices(
         backfill_start = end - timedelta(days=365 * years + 5)
         # Securities needing a backfill vs an incremental update are fetched separately so
         # one long request doesn't cover the whole group.
-        todo_full = [s for s in group if s.id not in last_dates]
-        todo_inc = [s for s in group if s.id in last_dates and last_dates[s.id] < end]
+        longer = {
+            s.id for s in group if needs_longer_history(s, s.id in last_dates, backfill_start)
+        }
+        todo_full = [s for s in group if s.id not in last_dates or s.id in longer]
+        todo_inc = [
+            s for s in group if s.id in last_dates and s.id not in longer and last_dates[s.id] < end
+        ]
         for batch_full, secs in ((True, todo_full), (False, todo_inc)):
             for i in range(0, len(secs), CHUNK):
                 chunk = secs[i : i + CHUNK]
@@ -142,6 +161,11 @@ async def ingest_prices(
                 await _ingest_chunk(
                     db, router, chunk, start, end, backfill_start, batch_full, last_dates, report
                 )
+        for s in todo_full:
+            if s.id in longer and s.history_from == backfill_start:
+                report.history_extended.append(display_symbol(s.symbol, s.market))
+                report.refetched_ids.add(s.id)  # older events: recompute signals in full
+        await db.commit()
     return report
 
 
@@ -182,4 +206,6 @@ async def _ingest_chunk(
         if missing > max(3, len(expected) // 50):
             report.warnings.append(f"{label}: {missing} trading days missing from provider data")
         report.rows_written += await _write(db, sec.id, bars, source, replace)
+        if replace:
+            sec.history_from = backfill_start
     await db.commit()

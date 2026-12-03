@@ -134,7 +134,20 @@ def status_page() -> None:
     st.caption(f"Version {health['version']}")
 
 
-if "token" not in st.session_state:
+def sign_in_is_off() -> bool:
+    """With AUTH_DISABLED on the server, the API answers without a token: skip the login."""
+    if st.session_state.get("auth_off"):
+        return True
+    try:
+        user = ApiClient().me()
+    except ApiError:
+        return False
+    st.session_state["user"] = user
+    st.session_state["auth_off"] = True
+    return True
+
+
+if "token" not in st.session_state and not sign_in_is_off():
     login_page()
 else:
     pages = {
@@ -153,7 +166,10 @@ else:
     }
     st.session_state["pages"] = pages
     with st.sidebar:
-        st.write(f"Signed in as **{st.session_state['user']['email']}**")
-        st.button("Log out", on_click=logout)
+        if st.session_state.get("auth_off"):
+            st.caption(f"Sign-in is off: using **{st.session_state['user']['email']}**")
+        else:
+            st.write(f"Signed in as **{st.session_state['user']['email']}**")
+            st.button("Log out", on_click=logout)
         st.caption(DISCLAIMER)
     st.navigation(list(pages.values())).run()

@@ -238,6 +238,18 @@ means nothing to trigger an update).
 | Export a research run | `docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener research export 7 --out /data/research/out_7` |
 | Export an optimizer run | `docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener optimize export 3 --out /data/research/opt_3` |
 
+### Turning sign-in off (and back on)
+
+While only you can reach the app (over Tailscale), you can skip the login screen. Add
+`AUTH_DISABLED=true` to `.env` and redeploy:
+
+```bash
+cd ~/stockscreener && echo "AUTH_DISABLED=true" >> .env && bash infra/oracle/deploy.sh
+```
+
+The app then acts as your admin account. Before sharing the app, change it to
+`AUTH_DISABLED=false` in `.env` (`nano .env`) and run `bash infra/oracle/deploy.sh` again.
+
 ### Research runs: getting the files
 
 The Research page downloads `report.md`, `summary.json` and `suggested_model.json` directly.

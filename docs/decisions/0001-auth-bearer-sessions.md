@@ -13,3 +13,10 @@ Small multi-user app (owner plus up to two family members). There's no public si
 ## Consequences
 - Simple, works the same for Streamlit and a future PWA, and sessions can be revoked server-side. One indexed DB lookup per request is negligible at this scale.
 - No JWT key management. If a cookie-based browser flow is wanted later (Next.js), the same session table can back an HttpOnly cookie.
+
+## Addendum (2026-12-03): sign-in can be parked
+At the owner's request, `AUTH_DISABLED=true` (in `.env`) lets requests without a valid token act
+as the first admin account, and the Streamlit UI skips its login page when `/auth/me` answers
+without a token. Tokens still work and still identify their user. Default is `false`. It is
+only acceptable while the app is reachable just by the owner (ports bound to the Tailscale IP);
+set it back to `false` and redeploy before sharing the app.

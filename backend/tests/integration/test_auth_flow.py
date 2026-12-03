@@ -78,3 +78,25 @@ async def test_create_user_validation(db: AsyncSession) -> None:
         await auth.create_user(db, email="b@example.com", display_name="B", password="short")
     with pytest.raises(auth.UserError, match="invalid"):
         await auth.create_user(db, email="nope", display_name="B", password=PASSWORD)
+
+
+async def test_sign_in_parked(
+    db: AsyncSession, client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from stockscreener.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "auth_disabled", True)
+    none_yet = await client.get("/auth/me")
+    assert none_yet.status_code == 401 and "create-user" in none_yet.json()["detail"]
+    await _make_user(db, "first@example.com")
+    await _make_user(db, "boss@example.com", admin=True)
+    me = await client.get("/auth/me")
+    assert me.status_code == 200 and me.json()["email"] == "boss@example.com"  # the admin
+    assert (await client.get("/watchlists")).status_code == 200
+    # a real token still means that user
+    token = await _login(client, "first@example.com")
+    who = await client.get("/auth/me", headers={"Authorization": f"Bearer {token}"})
+    assert who.json()["email"] == "first@example.com"
+    # turned back on: no token, no access
+    monkeypatch.setattr(get_settings(), "auth_disabled", False)
+    assert (await client.get("/auth/me")).status_code == 401

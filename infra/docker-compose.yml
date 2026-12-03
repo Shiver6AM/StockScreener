@@ -24,6 +24,7 @@ x-backend: &backend
     BACKTEST_WORKERS: ${BACKTEST_WORKERS:-2}
     SEC_USER_AGENT: ${SEC_USER_AGENT:-}
     NEWS_SENTIMENT_MODEL: ${NEWS_SENTIMENT_MODEL:-finbert}
+    AUTH_DISABLED: ${AUTH_DISABLED:-false}
   depends_on:
     db:
       condition: service_healthy

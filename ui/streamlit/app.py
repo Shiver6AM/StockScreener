@@ -7,6 +7,7 @@ from guide import glossary_page
 from page_backtest import backtest_page
 from page_models import models_page
 from page_news import news_page, sources_page
+from page_research import research_page
 from page_screener import screener_page
 from page_stock import stock_page
 from page_watchlist import home_page, watchlist_page
@@ -142,6 +143,7 @@ else:
         "screener": st.Page(screener_page, title="Screener", icon="🔎", url_path="screener"),
         "models": st.Page(models_page, title="Models", icon="⚖️", url_path="models"),
         "backtest": st.Page(backtest_page, title="Backtest Lab", icon="🧪", url_path="backtest"),
+        "research": st.Page(research_page, title="Research", icon="🔬", url_path="research"),
         "news": st.Page(news_page, title="News", icon="📰", url_path="news"),
         "sources": st.Page(sources_page, title="News sources", icon="🗞️", url_path="sources"),
         "glossary": st.Page(glossary_page, title="Glossary", icon="📖", url_path="glossary"),

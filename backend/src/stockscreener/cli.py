@@ -148,5 +148,96 @@ def data_scores() -> None:
     _run_job("score_universe_job")
 
 
+research_app = typer.Typer(help="Research kit: signal scorecard and model comparison.")
+app.add_typer(research_app, name="research")
+
+
+@research_app.command("run")
+def research_run(
+    user_id: int = typer.Option(..., help="Owner (see list-users)."),
+    profile_id: int = typer.Option(..., help="Model to study (id from the Models page)."),
+    universe: str = typer.Option("sp500", help="sp500, tsx60 or both."),
+    step: int = typer.Option(5, help="Sample every N sessions."),
+    ml: bool = typer.Option(True, help="Include gradient-boosted trees."),
+    out: str | None = typer.Option(None, help="Also write report.md/summary.json here."),
+) -> None:
+    """Build the dataset and analyze it now (no queue). Takes a long time on big universes."""
+    from stockscreener.db.models import ResearchRun
+    from stockscreener.research.config import ResearchSpec
+    from stockscreener.research.service import execute
+    from stockscreener.scoring import service as scoring
+
+    spec = ResearchSpec.model_validate({"universe": universe, "step": step, "ml": ml})
+
+    async def _run() -> ResearchRun | None:
+        async with get_sessionmaker()() as db:
+            pw = await scoring.get_profile(db, user_id, profile_id)
+            run = ResearchRun(
+                user_id=user_id,
+                profile_id=profile_id,
+                model_version_id=pw.version.id,
+                name=f"{pw.profile.name} v{pw.version.version} (command line)",
+                spec=spec.model_dump(mode="json"),
+                model_config_snapshot=pw.version.config,
+                status="queued",
+            )
+            db.add(run)
+            await db.commit()
+            await execute(db, run.id)
+            return await db.get(ResearchRun, run.id)
+
+    run = asyncio.run(_run())
+    if run is None or run.status != "done":
+        typer.secho(f"Failed: {run.error if run else 'not found'}", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    typer.secho(f"Done: research run {run.id}, dataset {run.dataset_path}", fg=typer.colors.GREEN)
+    if out:
+        _write_outputs(run.id, out)
+
+
+def _write_outputs(run_id: int, out: str) -> None:
+    import json
+    from pathlib import Path
+
+    from stockscreener.db.models import ResearchRun
+    from stockscreener.research.report import dumps
+
+    async def _get() -> ResearchRun | None:
+        async with get_sessionmaker()() as db:
+            return await db.get(ResearchRun, run_id)
+
+    run = asyncio.run(_get())
+    if run is None or run.status != "done":
+        typer.secho("That run isn't finished.", fg=typer.colors.RED, err=True)
+        raise typer.Exit(1)
+    d = Path(out)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "summary.json").write_text(dumps(run.summary or {}))
+    (d / "report.md").write_text(run.report or "")
+    (d / "suggested_model.json").write_text(json.dumps(run.suggested_config or {}, indent=1))
+    typer.echo(f"Wrote report.md, summary.json and suggested_model.json to {d}")
+
+
+@research_app.command("export")
+def research_export(run_id: int, out: str = typer.Option(".", help="Folder to write to.")) -> None:
+    """Write a finished run's report.md, summary.json and suggested_model.json."""
+    _write_outputs(run_id, out)
+
+
+@research_app.command("analyze")
+def research_analyze(
+    dataset: str = typer.Argument(..., help="A run_<id>.parquet (its .json must be next to it)."),
+    out: str = typer.Option("research_out", help="Folder to write to."),
+) -> None:
+    """Analyze a downloaded dataset on any computer (no database needed)."""
+    from pathlib import Path
+
+    from stockscreener.research.analyze import analyze_files
+
+    outcome = analyze_files(Path(dataset), Path(out))
+    typer.echo(f"Wrote report.md, summary.json and suggested_model.json to {out}")
+    typer.echo(f"{len(outcome.changes)} suggested weight changes.")
+
+
 if __name__ == "__main__":
     app()

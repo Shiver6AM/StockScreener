@@ -176,7 +176,10 @@ Plan and research in `docs/MODEL_OPTIMIZATION.md`. Pieces need approval one by o
 - [x] R1: daily analyst-estimate/recommendation/short-interest snapshots
   (`analyst_snapshots` job, weekdays 22:20 Toronto); 20 years of prices (history re-downloads
   once when `PRICE_HISTORY_YEARS` grows); USD/CAD noon rates back to 2007-05-01 — 2026-12-03
-- [ ] R2–R9: not approved yet
+- [x] Research kit (R2 dataset + R4 signal scorecard + R8 gradient-boosting comparison):
+  Research page, `research_job`, `stockscreener research run|export|analyze`, report.md +
+  summary.json (< 30 KB) + suggested model version, look-ahead tests — 2026-12-03
+- [ ] R3, R5, R6, R7, R9: not approved yet
 
 ## Working agreements
 

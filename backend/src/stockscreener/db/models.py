@@ -574,3 +574,34 @@ class BacktestRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ResearchRun(Base):
+    """A research run (R2/R4/R8): dataset of every signal's reading and the returns that
+    followed, then the signal scorecard and the walk-forward model comparison. The dataset
+    file stays on disk (`dataset_path`); the report, summary and suggestion are stored here."""
+
+    __tablename__ = "research_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="SET NULL")
+    )
+    model_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_versions.id", ondelete="SET NULL")
+    )
+    name: Mapped[str] = mapped_column(String(120))
+    spec: Mapped[dict[str, object]] = mapped_column(JSONB)  # ResearchSpec
+    model_config_snapshot: Mapped[dict[str, object]] = mapped_column(JSONB)  # ModelConfig
+    status: Mapped[str] = mapped_column(String(12), server_default="queued")
+    progress: Mapped[float] = mapped_column(Float, server_default="0")
+    stage: Mapped[str | None] = mapped_column(String(200))
+    error: Mapped[str | None] = mapped_column(Text)
+    summary: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    report: Mapped[str | None] = mapped_column(Text)
+    suggested_config: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    dataset_path: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

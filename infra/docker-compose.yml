@@ -21,6 +21,7 @@ x-backend: &backend
     DISCORD_ADMIN_WEBHOOK_URL: ${DISCORD_ADMIN_WEBHOOK_URL:-}
     TIINGO_API_KEY: ${TIINGO_API_KEY:-}
     PRICE_HISTORY_YEARS: ${PRICE_HISTORY_YEARS:-20}
+    BACKTEST_WORKERS: ${BACKTEST_WORKERS:-2}
     SEC_USER_AGENT: ${SEC_USER_AGENT:-}
     NEWS_SENTIMENT_MODEL: ${NEWS_SENTIMENT_MODEL:-finbert}
   depends_on:
@@ -77,6 +78,8 @@ services:
         condition: service_completed_successfully
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${API_PORT:-8000}:8000"
+    volumes:
+      - research:/data/research  # research datasets (deleting a run removes its file)
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
       interval: 15s
@@ -91,6 +94,7 @@ services:
     command: ["arq", "stockscreener.workers.settings.WorkerSettings"]
     volumes:
       - hfcache:/home/app/.cache/huggingface  # FinBERT model, downloaded once
+      - research:/data/research  # research datasets (Parquet); copy out with `docker compose cp`
 
   ui:
     build:
@@ -110,3 +114,4 @@ volumes:
   pgdata:
   redisdata:
   hfcache:
+  research:

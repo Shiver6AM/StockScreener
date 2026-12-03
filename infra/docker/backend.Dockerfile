@@ -34,8 +34,8 @@ RUN if [ "$INSTALL_FINBERT" = "1" ]; then \
       python -c "import torch, transformers; print('FinBERT deps OK', torch.__version__)"; \
     fi
 
-RUN useradd --create-home --uid 1000 app && mkdir -p /home/app/.cache/huggingface \
-    && chown -R app /home/app/.cache
+RUN useradd --create-home --uid 1000 app && mkdir -p /home/app/.cache/huggingface /data/research \
+    && chown -R app /home/app/.cache /data/research
 ENV HF_HOME=/home/app/.cache/huggingface
 USER app
 

@@ -16,10 +16,12 @@ from stockscreener.optimize.config import OptimizerSpec
 from stockscreener.optimize.panel import Shared, daily_series, sample_rows
 from stockscreener.optimize.rules import Runner, SimData
 from stockscreener.optimize.search import (
+    Windows,
     acceptance,
     checks_stage,
     cutoff_levels,
     final_config,
+    for_history,
     permissive,
     recommended_strategy,
     rules_stage,
@@ -94,7 +96,10 @@ class Chosen:
             ctx.end,
             {},
             ctx.h,
-            {"model": permissive(self.config, self.entries), "current": ctx.current},
+            {
+                "model": permissive(self.config, self.entries),
+                "current": for_history(ctx.current),
+            },
             ctx.current,
         )
 
@@ -120,6 +125,27 @@ def sim_data(
         current.append(SimSecurity(ref, ref.symbol, prices, series["current"], m))
     bench = {k: price_series(v) for k, v in ctx.benchmarks.items()}
     return SimData(model, current, bench, ctx.fx_obs, ctx.spec.base_currency)
+
+
+def no_trades(data: SimData, win: Windows) -> str:
+    """Why no rules setting produced a result: what the design years' ratings looked like."""
+    a, b = win.design
+    n = buys = 0
+    for sec in data.model:
+        sc = sec.scores
+        for k, d in enumerate(sc.dates):
+            if a <= d <= b and sec.member(d):
+                n += 1
+                buys += sc.ratings[k] in ("Buy", "Strong Buy")
+    if n == 0:
+        return (
+            f"No stock had a score on a day it was in the index during the design years "
+            f"({a} to {b}). Check that price history and index lists have been downloaded."
+        )
+    return (
+        f"No trading-rules setting made any trades on the design years ({a} to {b}): "
+        f"{buys} of {n} stock-days were rated Buy or Strong Buy."
+    )
 
 
 def finish(
@@ -150,7 +176,7 @@ def finish(
             sub(0.0, 0.7),
         )
         if "error" in rs:
-            return {"error": rs["error"], "weights": chosen.weights}
+            return {"error": no_trades(data, win), "weights": chosen.weights}
         ck = checks_stage(
             runner, ctx.spec, ctx.horizon, win, rs["chosen"], rs["outcomes"], sub(0.7, 1.0)
         )

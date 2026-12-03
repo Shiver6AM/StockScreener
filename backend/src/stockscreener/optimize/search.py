@@ -83,10 +83,26 @@ def cutoff_levels(
     return sorted(entries), sorted(exits)
 
 
+def for_history(config: ModelConfig) -> ModelConfig:
+    """The model as used on past years: news left out. News only exists from when the app
+    started collecting it, so in past years the news category was always missing and the
+    confidence (the share of the model's data present) was understated, and the
+    low-confidence rule turned nearly every Buy into Hold. With news at weight 0, confidence
+    is measured on technicals and fundamentals where they exist, and the rule still applies.
+    The composite is unchanged (a missing category already counts for nothing). The
+    suggested model keeps its news weights for live use."""
+    if config.category_weight("news") <= 0:
+        return config
+    cats = dict(config.categories)
+    cats["news"] = cats["news"].model_copy(update={"weight": 0.0})
+    return config.model_copy(update={"categories": cats})
+
+
 def permissive(config: ModelConfig, entries: list[float]) -> ModelConfig:
     """The chosen weights with a Buy cutoff low enough for every entry level to be tried;
-    each trial then sets its own level (min_entry_score), and the model's rules (earnings
-    blackout, liquidity, confidence) still hold buys back exactly as live."""
+    each trial then sets its own level (min_entry_score), and the model's liquidity and
+    earnings-blackout rules still hold buys back as live (see `for_history`)."""
+    config = for_history(config)
     th = config.thresholds
     buy = min([*entries, th.buy])
     sell = min(th.sell, buy - 0.5)
@@ -265,6 +281,7 @@ def checks_stage(
     }
     current = default_strategy(horizon).model_copy(
         update={
+            "min_confidence": 0,  # like the chosen rules: the model's own rule decides
             "commission": spec.commission,
             "slippage_bps": spec.slippage_bps,
             "fx_fee_pct": spec.fx_fee_pct,

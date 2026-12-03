@@ -1,6 +1,7 @@
 """Optimizer: overfitting checks, plateau choice, grids, cutoffs, random portfolios,
 weight candidates, and an end-to-end run on a small synthetic market."""
 
+from dataclasses import replace
 from datetime import date, timedelta
 
 import numpy as np
@@ -27,7 +28,12 @@ from stockscreener.optimize.config import (
 from stockscreener.optimize.pipeline import run_offline
 from stockscreener.optimize.report import build_report, build_summary
 from stockscreener.optimize.rules import choose, heatmap, plateau, shuffled
-from stockscreener.optimize.search import final_config, permissive, recommended_strategy
+from stockscreener.optimize.search import (
+    final_config,
+    for_history,
+    permissive,
+    recommended_strategy,
+)
 from stockscreener.optimize.weights import candidates
 from stockscreener.research.report import size
 from stockscreener.scoring.config import ModelConfig, long_term_default, swing_default
@@ -155,6 +161,11 @@ def test_permissive_and_final_config_are_valid(make) -> None:  # type: ignore[no
         assert t.strong_sell <= t.sell < t.buy <= t.strong_buy
         assert t.buy == round(entry, 1)
         assert fin.categories == cfg.categories
+        assert fin.categories == cfg.categories  # live keeps its news weight
+    hist = for_history(cfg)
+    assert hist.category_weight("news") == 0 and lo.category_weight("news") == 0
+    assert hist.rules == cfg.rules  # the confidence rule still applies
+    assert hist.category_weight("technical") == cfg.category_weight("technical")
 
 
 # --- random portfolios ----------------------------------------------------------------
@@ -238,3 +249,54 @@ def test_offline_run_end_to_end() -> None:
     assert size(summary) < 30_000
     report = build_report(res, "Swing", date(2026, 1, 1), 40)
     assert "not investment advice" in report
+
+
+def _news_heavy() -> ModelConfig:
+    cfg = swing_default()
+    cats = dict(cfg.categories)
+    cats["news"] = cats["news"].model_copy(update={"weight": 3.0})
+    return cfg.model_copy(update={"categories": cats})
+
+
+def test_confidence_ignores_missing_news_history() -> None:
+    """Regression: past years have no news, so counting news made confidence fall under the
+    model's minimum and every Buy became Hold (no trades: "No trading-rules setting produced
+    a result"). Confidence is now measured on technicals and fundamentals for past years."""
+    w = big_world()
+    w = replace(w, inputs=[replace(inp, news=[]) for inp in w.inputs])
+    cfg = _news_heavy()
+    res = run_offline(context(w, cfg), w.inputs)
+    assert "error" not in res, res.get("error")
+    assert res["checks"]["design"]["trades"]
+    assert res["suggested"].category_weight("news") == 3.0
+    assert res["suggested"].rules.min_confidence == cfg.rules.min_confidence
+
+
+def test_missing_fundamentals_still_count_against_confidence() -> None:
+    """The long-term model is mostly fundamentals; with none at all (this synthetic world has
+    no filings) confidence stays low, nothing is rated Buy, and the error says so."""
+    w = big_world()
+    w = replace(w, inputs=[replace(inp, news=[]) for inp in w.inputs])
+    res = run_offline(context(w, long_term_default()), w.inputs)
+    assert "stock-days were rated Buy" in res.get("error", "")
+
+
+def test_no_trades_message() -> None:
+    from stockscreener.optimize.pipeline import no_trades
+    from stockscreener.optimize.rules import SimData
+    from stockscreener.optimize.search import Windows
+
+    days = [date(2020, 1, 2) + timedelta(days=i) for i in range(3)]
+    sc = ScoreSeries(
+        days,
+        np.full(3, 50.0),
+        np.full(3, 10, dtype=np.int16),
+        ["Hold"] * 3,
+        np.zeros((3, 1)),
+        np.zeros((3, 0)),
+        [None] * 3,
+    )
+    ref = SecurityRef(1, "A", "US", "USD")
+    data = SimData([SimSecurity(ref, "A", price_series_empty(), sc, None)], [], {}, [], "CAD")
+    msg = no_trades(data, Windows((days[0], days[-1]), None))
+    assert "0 of 3 stock-days" in msg

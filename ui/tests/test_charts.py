@@ -153,3 +153,19 @@ def test_backtest_charts() -> None:
         }
     ]
     assert build_event_study(types, excess=True).data[0].y == (0.2,)
+
+
+def test_optimizer_heatmap() -> None:
+    from charts import build_heatmap
+
+    hm = {
+        "x": "max_hold",
+        "y": "stop",
+        "x_values": [20, 63],
+        "y_values": [None, 10.0],
+        "z": [[0.5, None], [1.2, -0.3]],
+    }
+    fig = build_heatmap(hm)
+    tr = fig.data[0]
+    assert list(tr.y) == ["none", "10"] and list(tr.x) == ["20", "63"]
+    assert tr.text[0][1] == ""

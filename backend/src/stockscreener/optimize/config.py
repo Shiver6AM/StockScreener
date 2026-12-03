@@ -1,0 +1,140 @@
+"""Optimizer settings and the search grids."""
+
+import itertools
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from stockscreener.backtest.config import StrategyConfig, default_strategy
+from stockscreener.research.config import HORIZONS, MAIN_HORIZON, ResearchSpec
+from stockscreener.scoring.config import ModelConfig
+
+Universe = Literal["sp500", "tsx60"]
+Size = Literal["quick", "full"]
+
+
+class OptimizerSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    universe: Universe = "sp500"
+    size: Size = "full"  # quick: 16 grid + cutoff settings, full: 108 + cutoffs
+    base_currency: Literal["CAD", "USD"] = "CAD"
+    research_run_id: int | None = None  # include that run's suggested weights as a candidate
+    horizon: int | None = Field(default=None, ge=5, le=252)  # IC horizon; None = by the model
+    design_end: int | None = None
+    validation_end: int = 2023
+    sample_step: int = Field(default=5, ge=1, le=21)
+    commission: float = Field(default=0.0, ge=0, le=100)
+    slippage_bps: float = Field(default=10.0, ge=0, le=500)
+    fx_fee_pct: float = Field(default=0.0, ge=0, le=5)
+    random_portfolios: int = Field(default=100, ge=0, le=1000)
+
+    @model_validator(mode="after")
+    def _check(self) -> "OptimizerSpec":
+        if self.horizon is not None and self.horizon not in HORIZONS:
+            raise ValueError(f"horizon must be one of {HORIZONS}")
+        return self
+
+    def main_horizon(self, config: ModelConfig) -> int:
+        return self.horizon or MAIN_HORIZON[config.horizon]
+
+    def research_spec(self) -> ResearchSpec:
+        """For the shared time splits (the holdout is never used here: R6 is not built)."""
+        return ResearchSpec(design_end=self.design_end, validation_end=self.validation_end)
+
+
+@dataclass(frozen=True)
+class Rules:
+    """One point of the trading-rules grid."""
+
+    positions: int
+    rebalance: int
+    stop: float | None
+    max_hold: int
+    entry: float  # buy when the score is at least this (the Buy cutoff)
+    exit: float  # sell when the score falls below this (the Sell cutoff)
+
+    def key(self) -> str:
+        stop = "none" if self.stop is None else f"{self.stop:g}"
+        return (
+            f"pos{self.positions}_reb{self.rebalance}_stop{stop}_hold{self.max_hold}"
+            f"_in{self.entry:.1f}_out{self.exit:.1f}"
+        )
+
+    def strategy(
+        self, spec: OptimizerSpec, horizon: str, cost_factor: float = 1.0
+    ) -> StrategyConfig:
+        return StrategyConfig.model_validate(
+            {
+                **default_strategy(horizon).model_dump(),
+                "entry_ratings": ["Buy", "Strong Buy"],
+                "min_entry_score": self.entry,
+                "exit_ratings": [],
+                "exit_below_score": self.exit,
+                "min_confidence": 0,  # the model's own confidence rule already applies
+                "max_positions": self.positions,
+                "rebalance_every": self.rebalance,
+                "stop_loss_pct": self.stop,
+                "trailing_stop_pct": None,
+                "take_profit_pct": None,
+                "max_hold_sessions": self.max_hold,
+                # (capped at StrategyConfig's limits when costs are doubled)
+                "commission": min(spec.commission * cost_factor, 100.0),
+                "slippage_bps": min(spec.slippage_bps * cost_factor, 500.0),
+                "fx_fee_pct": min(spec.fx_fee_pct * cost_factor, 5.0),
+            }
+        )
+
+
+# Each axis in order, so "neighbours" are one step apart on one axis
+AXES: dict[str, dict[str, dict[Size, tuple[object, ...]]]] = {
+    "swing": {
+        "positions": {"quick": (10, 20), "full": (10, 20, 30)},
+        "rebalance": {"quick": (1, 5), "full": (1, 5, 21)},
+        "stop": {"quick": (None, 10.0), "full": (None, 10.0, 20.0)},
+        "max_hold": {"quick": (20, 63), "full": (20, 63, 126, 252)},
+    },
+    "long_term": {
+        "positions": {"quick": (10, 20), "full": (10, 20, 30)},
+        "rebalance": {"quick": (5, 21), "full": (1, 5, 21)},
+        "stop": {"quick": (None, 20.0), "full": (None, 15.0, 30.0)},
+        "max_hold": {"quick": (126, 378), "full": (63, 126, 252, 378)},
+    },
+}
+ENTRY_QUANTILES = (0.80, 0.90, 0.95)  # top 20% / 10% / 5% of scores
+EXIT_QUANTILES = (0.50, 0.70)  # sell when a stock drops out of the top half / top 30%
+
+
+def rule_axes(horizon: str, size: Size) -> dict[str, tuple[object, ...]]:
+    grid = AXES["long_term" if horizon == "long_term" else "swing"]
+    return {k: v[size] for k, v in grid.items()}
+
+
+def rule_grid(horizon: str, size: Size, entry: float, exit: float) -> list[Rules]:
+    axes = rule_axes(horizon, size)
+    out = []
+    for pos, reb, stop, hold in itertools.product(*axes.values()):
+        out.append(
+            Rules(int(pos), int(reb), stop if stop is None else float(stop), int(hold), entry, exit)  # type: ignore[call-overload,arg-type]
+        )
+    return out
+
+
+def cutoff_grid(current: Rules, entries: list[float], exits: list[float]) -> list[Rules]:
+    """Buy/sell cutoffs around the chosen rules (the sell cutoff stays below the buy one)."""
+    out = []
+    for e in entries:
+        for x in exits:
+            if x < e:
+                out.append(
+                    Rules(
+                        current.positions,
+                        current.rebalance,
+                        current.stop,
+                        current.max_hold,
+                        round(e, 2),
+                        round(x, 2),
+                    )
+                )
+    return out

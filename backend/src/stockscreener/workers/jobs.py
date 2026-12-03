@@ -324,3 +324,11 @@ async def research_job(ctx: dict[str, Any], run_id: int) -> None:
 
     async with get_sessionmaker()() as db:
         await execute(db, run_id)
+
+
+async def optimizer_job(ctx: dict[str, Any], run_id: int) -> None:
+    """Run one optimizer run (queued from the Optimizer page)."""
+    from stockscreener.optimize.service import execute
+
+    async with get_sessionmaker()() as db:
+        await execute(db, run_id)

@@ -1,0 +1,187 @@
+"""Glue between the scoring passes and the search stages. `run_offline` does everything in
+this process from in-memory inputs (tests, and small runs); service.py does the same from the
+database with worker processes."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date
+from typing import Any
+
+import polars as pl
+
+from stockscreener.backtest.history import PriceSeries, ScoreSeries, SecurityInputs, price_series
+from stockscreener.backtest.service import Membership
+from stockscreener.backtest.simulate import SimSecurity
+from stockscreener.optimize.config import OptimizerSpec
+from stockscreener.optimize.panel import Shared, daily_series, sample_rows
+from stockscreener.optimize.rules import Runner, SimData
+from stockscreener.optimize.search import (
+    acceptance,
+    checks_stage,
+    cutoff_levels,
+    final_config,
+    permissive,
+    recommended_strategy,
+    rules_stage,
+    windows,
+)
+from stockscreener.optimize.weights import Candidate, candidates, judge
+from stockscreener.research.config import Splits
+from stockscreener.research.dataset import fwd_col, sample_days
+from stockscreener.scoring.config import ModelConfig
+from stockscreener.scoring.pit import FxObs, SecurityRef
+
+Progress = Callable[[float, str], None]
+
+
+@dataclass
+class Context:
+    spec: OptimizerSpec
+    current: ModelConfig
+    suggested: ModelConfig | None
+    start: date
+    end: date
+    markets: set[str]
+    membership: dict[int, Membership]
+    benchmarks: dict[str, pl.DataFrame]
+    fx_frame: pl.DataFrame
+    fx_obs: list[FxObs]
+    cands: list[Candidate] = field(default_factory=list)
+
+    @property
+    def horizon(self) -> str:
+        return self.current.horizon
+
+    @property
+    def h(self) -> int:
+        return self.spec.main_horizon(self.current)
+
+    @property
+    def splits(self) -> Splits:
+        return Splits(self.start, self.end, self.spec.research_spec(), self.h)
+
+    def pass1(self) -> Shared:
+        self.cands = candidates(self.current, self.suggested)
+        days = {
+            m: sample_days(m, self.start, self.end, self.spec.sample_step) for m in self.markets
+        }
+        return Shared(
+            self.benchmarks,
+            self.fx_frame,
+            self.fx_obs,
+            self.start,
+            self.end,
+            days,
+            self.h,
+            {c.key: c.config for c in self.cands},
+            self.current,
+        )
+
+
+@dataclass
+class Chosen:
+    weights: dict[str, Any]
+    config: ModelConfig  # chosen weights, model's own cutoffs
+    entries: list[float]
+    exits: list[float]
+
+    def pass2(self, ctx: Context) -> Shared:
+        return Shared(
+            ctx.benchmarks,
+            ctx.fx_frame,
+            ctx.fx_obs,
+            ctx.start,
+            ctx.end,
+            {},
+            ctx.h,
+            {"model": permissive(self.config, self.entries), "current": ctx.current},
+            ctx.current,
+        )
+
+
+def after_pass1(ctx: Context, frames: list[pl.DataFrame]) -> Chosen:
+    rows = pl.concat(frames, how="diagonal_relaxed")
+    w = judge(rows, ctx.cands, ctx.splits, fwd_col(ctx.h), ctx.h, ctx.spec.sample_step)
+    cfg = next(c.config for c in ctx.cands if c.key == w["chosen"])
+    entries, exits = cutoff_levels(rows, w["chosen"], ctx.splits, cfg)
+    return Chosen(w, cfg, entries, exits)
+
+
+def sim_data(
+    ctx: Context,
+    refs: dict[int, SecurityRef],
+    daily: list[tuple[int, PriceSeries, dict[str, ScoreSeries]]],
+) -> SimData:
+    model, current = [], []
+    for sid, prices, series in daily:
+        ref = refs[sid]
+        m = ctx.membership.get(sid)
+        model.append(SimSecurity(ref, ref.symbol, prices, series["model"], m))
+        current.append(SimSecurity(ref, ref.symbol, prices, series["current"], m))
+    bench = {k: price_series(v) for k, v in ctx.benchmarks.items()}
+    return SimData(model, current, bench, ctx.fx_obs, ctx.spec.base_currency)
+
+
+def finish(
+    ctx: Context, chosen: Chosen, data: SimData, workers: int, progress: Progress | None = None
+) -> dict[str, Any]:
+    """Rules search and checks. Returns everything the report needs."""
+    win = windows(ctx.splits, ctx.start, ctx.end)
+    th = chosen.config.thresholds
+    runner = Runner(data, workers)
+
+    def sub(lo: float, hi: float) -> Progress:
+        def f(frac: float, stage: str) -> None:
+            if progress:
+                progress(lo + (hi - lo) * frac, stage)
+
+        return f
+
+    try:
+        rs = rules_stage(
+            runner,
+            ctx.spec,
+            ctx.horizon,
+            win,
+            chosen.entries,
+            chosen.exits,
+            round(th.buy, 1),
+            round(th.sell, 1),
+            sub(0.0, 0.7),
+        )
+        if "error" in rs:
+            return {"error": rs["error"], "weights": chosen.weights}
+        ck = checks_stage(
+            runner, ctx.spec, ctx.horizon, win, rs["chosen"], rs["outcomes"], sub(0.7, 1.0)
+        )
+    finally:
+        runner.close()
+    rules = rs["chosen"]
+    label = chosen.weights["candidates"][chosen.weights["chosen"]]["label"]
+    suggested = final_config(chosen.config, rules, f"Optimized: {label}; {rules.key()}.")
+    return {
+        "weights": chosen.weights,
+        "rules": {k: v for k, v in rs.items() if k not in ("outcomes", "scores")},
+        "checks": ck,
+        "acceptance": acceptance(ck, chosen.weights),
+        "suggested": suggested,
+        "strategy": recommended_strategy(rules, ctx.spec, ctx.horizon),
+        "windows": win,
+        "trials": len(ctx.cands) + len(rs["outcomes"]),
+    }
+
+
+def run_offline(
+    ctx: Context, inputs: list[SecurityInputs], workers: int = 1, progress: Progress | None = None
+) -> dict[str, Any]:
+    s1 = ctx.pass1()
+    frames = [
+        f
+        for inp in inputs
+        if (f := sample_rows(inp, ctx.membership.get(inp.ref.id), s1)) is not None
+    ]
+    chosen = after_pass1(ctx, frames)
+    s2 = chosen.pass2(ctx)
+    daily = [d for inp in inputs if (d := daily_series(inp, ctx.membership.get(inp.ref.id), s2))]
+    data = sim_data(ctx, {inp.ref.id: inp.ref for inp in inputs}, daily)
+    return finish(ctx, chosen, data, workers, progress)

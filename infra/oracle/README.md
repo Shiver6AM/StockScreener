@@ -236,6 +236,7 @@ means nothing to trigger an update).
 | List users | `docker compose -f infra/docker-compose.yml --env-file .env exec api stockscreener list-users` |
 | Restart everything | `docker compose -f infra/docker-compose.yml --env-file .env restart` |
 | Export a research run | `docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener research export 7 --out /data/research/out_7` |
+| Export an optimizer run | `docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener optimize export 3 --out /data/research/opt_3` |
 
 ### Research runs: getting the files
 
@@ -257,6 +258,19 @@ docker compose -f infra/docker-compose.yml --env-file .env exec worker \
   stockscreener research run --user-id 1 --profile-id 1 --universe sp500
 docker compose -f infra/docker-compose.yml --env-file .env exec worker \
   stockscreener research export 7 --out /data/research/out_7
+```
+
+### Optimizer runs
+
+Start one from the **Optimizer** page and close the browser; it runs in the worker. A quick run
+takes roughly one to three hours on the S&P 500, a full run several hours. It uses
+`BACKTEST_WORKERS` processes (each holds the price and score history, a few hundred MB). The
+page downloads `report.md`, `summary.json`, `suggested_model.json` and `strategy.json`. From
+the command line:
+
+```bash
+docker compose -f infra/docker-compose.yml --env-file .env exec worker \
+  stockscreener optimize run --user-id 1 --profile-id 1 --size quick
 ```
 
 ### Analysing a dataset on a Windows PC (optional)

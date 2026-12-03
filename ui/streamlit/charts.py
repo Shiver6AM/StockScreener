@@ -470,3 +470,38 @@ def build_event_study(types: list[dict[str, Any]], excess: bool = False) -> go.F
         legend={"orientation": "h", "y": -0.2},
     )
     return fig
+
+
+def build_heatmap(hm: dict[str, Any]) -> go.Figure:
+    """An optimizer heatmap: average design-year Sharpe for each pair of settings."""
+
+    def label(v: Any) -> str:
+        return "none" if v is None else f"{v:g}" if isinstance(v, float) else str(v)
+
+    names = {
+        "positions": "Stocks held",
+        "rebalance": "Look for buys every N sessions",
+        "stop": "Stop loss %",
+        "max_hold": "Longest hold (sessions)",
+    }
+    z = hm["z"]
+    fig = go.Figure(
+        go.Heatmap(
+            x=[label(v) for v in hm["x_values"]],
+            y=[label(v) for v in hm["y_values"]],
+            z=z,
+            colorscale="RdYlGn",
+            zmid=0,
+            text=[["" if c is None else f"{c:.2f}" for c in row] for row in z],
+            texttemplate="%{text}",
+            colorbar={"title": "Sharpe"},
+            hovertemplate="%{x} / %{y}: Sharpe %{z:.2f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        height=320,
+        margin={"l": 10, "r": 10, "t": 30, "b": 10},
+        xaxis={"title": names.get(hm["x"], hm["x"]), "type": "category"},
+        yaxis={"title": names.get(hm["y"], hm["y"]), "type": "category"},
+    )
+    return fig

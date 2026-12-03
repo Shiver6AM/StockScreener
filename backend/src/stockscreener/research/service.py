@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from stockscreener.backtest.service import json_safe
 from stockscreener.config import get_settings
-from stockscreener.db.models import BacktestRun, ModelProfile, ResearchRun
+from stockscreener.db.models import BacktestRun, ModelProfile, OptimizerRun, ResearchRun
 from stockscreener.research.analyze import Meta, Outcome, analyze
 from stockscreener.research.config import ResearchError, ResearchSpec
 from stockscreener.research.dataset import build_dataset
@@ -35,7 +35,8 @@ def dataset_file(run_id: int) -> Path:
 
 
 async def count_trials(db: AsyncSession, user_id: int) -> int:
-    """Finished backtests and research runs: every look at the data is a 'trial'."""
+    """Every look at the data is a 'trial': each finished backtest and research run, and every
+    variant an optimizer run tried."""
     total = 0
     for model in (BacktestRun, ResearchRun):
         total += int(
@@ -46,6 +47,14 @@ async def count_trials(db: AsyncSession, user_id: int) -> int:
             )
             or 0
         )
+    total += int(
+        await db.scalar(
+            select(func.coalesce(func.sum(OptimizerRun.trials), 0)).where(
+                OptimizerRun.user_id == user_id, OptimizerRun.status == "done"
+            )
+        )
+        or 0
+    )
     return total
 
 

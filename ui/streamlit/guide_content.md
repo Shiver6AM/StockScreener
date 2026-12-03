@@ -563,6 +563,34 @@ then, and what each stock did over the next week, month and three months.
 ### Watch out for
 - One date is one sample. Use full backtests for conclusions.
 
+<!-- section: research | title: Research runs -->
+### What it shows
+A research run takes years of history and, on sample days, records every signal's reading and
+what each stock returned over the following days, weeks and months. From that it works out:
+- **Which signals worked on their own** (the scorecard): each signal's information coefficient
+  (IC) and how sure we can be it isn't luck (t-stat). Verdicts: *keep*, *works backwards*, or
+  *drop*. A signal has to work in the US and in Canada the same way.
+- **Whether another weighting would do better** (the model comparison): each year is predicted by
+  models fitted only on earlier years. The current model is compared with equal weights,
+  IC-weighted, ridge regression and gradient-boosted trees (machine learning).
+- **Interactions**: whether one signal works better when another one is high (or when the market
+  is rising or volatile).
+- **A suggested model**: new weights from the signals that passed. You decide whether to save it.
+
+### How to use it
+- Read the headline findings in the report. Download `report.md` and `summary.json` and upload them
+  to Claude for a second opinion; they're small on purpose.
+- Save the suggestion as a new version, then backtest it before trusting it.
+
+### Watch out for
+- The years are split into **design** (used to judge signals), **validation** (checked once) and
+  a final **holdout** that stays unseen until you've settled on a model. Look at the holdout once.
+- Every run and backtest is another try at the same history; the report counts them. The more
+  you try, the more likely the best result is luck.
+- Before 2016 the S&P 500 list misses companies that were later removed (survivorship bias), and
+  the TSX 60 has no join/leave history at all.
+- News signals have little history, so news weights are left alone.
+
 <!-- term: moving_averages | title: Moving averages (SMA, EMA) | group: Trend | covers: ind:sma_20, ind:sma_50, ind:sma_200, ind:ema_12, ind:ema_26, signal:trend.price_vs_sma200, signal:trend.sma50_vs_sma200 -->
 The average closing price over the last 20, 50 or 200 trading days, redrawn every day so it
 "moves" with the price. It smooths out daily noise to show the direction. A *simple* average
@@ -877,3 +905,21 @@ dates, usually compared with the market over the same days.
 The *benchmark* is what you'd have earned by simply buying the index (SPY for US stocks, XIU for
 Canadian ones). *Beta* says how much the strategy moved with the market (1 = in step). *Alpha* is
 the yearly return beyond what that market exposure explains.
+
+<!-- term: research_splits | title: Design, validation and holdout years | group: Research | covers: research:design, research:validation, research:holdout -->
+Research splits history by date. *Design* years are used freely to judge signals. *Validation*
+years check the conclusions a few times. The *holdout* (the most recent years) stays unseen until
+the very end, so there's one honest test left. A short gap (embargo) before each boundary stops
+returns from reaching into the next period.
+
+<!-- term: gradient_boosting | title: Gradient-boosted trees | group: Research | covers: research:gbt, research:interactions -->
+A machine-learning model made of many small decision trees, each correcting the errors of the
+ones before. It can find combinations (for example "momentum only works in a rising market").
+The research run compares it with the same trees forbidden to combine signals: if both score
+about the same, combinations add nothing and a simple weighted model is just as good.
+
+<!-- term: ridge_regression | title: Ridge regression and IC weighting | group: Research | covers: research:ridge, research:ic_weighted -->
+Two simple ways to weight signals. *IC-weighted* gives each signal a weight in line with how
+reliably it predicted returns. *Ridge regression* finds the weights that best predict returns
+while keeping them small and steady. Both are easy to understand and hard to overfit.
+

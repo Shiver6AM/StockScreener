@@ -260,6 +260,31 @@ class ApiClient:
     def delete_backtest(self, run_id: int) -> None:
         self._request("DELETE", f"/backtests/{run_id}")
 
+    def research_options(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/research/options")
+        return result
+
+    def create_research(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/research", json=body)
+        return result
+
+    def research_runs(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", "/research")
+        return result
+
+    def research_run(self, run_id: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", f"/research/{run_id}")
+        return result
+
+    def save_research_suggestion(self, run_id: int, note: str | None = None) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "POST", f"/research/{run_id}/save-suggestion", json={"note": note}
+        )
+        return result
+
+    def delete_research(self, run_id: int) -> None:
+        self._request("DELETE", f"/research/{run_id}")
+
     def compare_backtests(self, ids: list[int]) -> dict[str, Any]:
         result: dict[str, Any] = self._request("GET", "/backtests/compare", params={"ids": ids})
         return result

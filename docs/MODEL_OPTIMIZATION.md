@@ -304,20 +304,20 @@ research aid rather than a trading signal.
 | # | Piece | What it gives you | Size |
 |---|---|---|---|
 | R1 | ✅ *Built 2026-12-03.* **Snapshot collection now**: daily analyst estimates/recommendations, short interest; `PRICE_HISTORY_YEARS=20` (plus Bank of Canada's legacy noon rate for USD/CAD back to May 2007) | Data that can't be recovered later | Small |
-| R2 | **Research dataset job** (§4a) + CLI export to Parquet | Everything below runs on it | Medium |
+| R2 | ✅ *Built 2026-12-03 (research kit).* **Research dataset job** (§4a) + CLI export to Parquet | Everything below runs on it | Medium |
 | R3 | **New signals** from §2: 12-1 momentum, 1-month reversal, sector-relative valuation, gross profitability, opportunistic-insider filter, (later) estimate revisions | Fills the biggest gaps vs the research | Medium |
-| R4 | **Signal scorecard** page (§5 step 1), with scaling comparison (step 2) | See which signals earn their place | Medium |
+| R4 | ✅ *Built 2026-12-03 (research kit).* **Signal scorecard** page (§5 step 1), with scaling comparison (step 2) | See which signals earn their place | Medium |
 | R5 | **Optimizer** (steps 3–5): weight methods, rule grid with heat-maps, trial ledger, deflated Sharpe, PBO. Writes the result as a **new model version** (never overwriting) | The systematic loop, with the guard-rails built in | Large |
 | R6 | **Holdout lock**: the app refuses to show holdout-period results until you deliberately unlock them once, and records that you did | Protects you from peeking | Small |
 | R0 | ✅ *Built 2026-12-02.* **Fixes to the shipped Backtest Lab** (§11): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
 | R7 | **Survivorship fix** (§4b): removed index members, delisted prices, coverage per year | Required before trusting pre-2016 years | Medium |
-| R8 | **Machine-learning model in the research kit** (§10): gradient boosting on the research dataset, refit year by year, compared with the simple models | Shows how much a nonlinear model adds and which signal combinations matter | Medium |
+| R8 | ✅ *Built 2026-12-03 (research kit).* **Machine-learning model in the research kit** (§10): gradient boosting on the research dataset, refit year by year, compared with the simple models | Shows how much a nonlinear model adds and which signal combinations matter | Medium |
 | R9 | *Optional, needs LLM opt-in*: score headlines with Claude alongside FinBERT, on forward data only, within the spend cap | Tests whether a stronger language model reads news better | Small |
 
 Every piece extends the look-ahead test suite, as for the backtester.
 
 **Suggested order:** R0 and R1 (both done) first (R1 because every week of delay is lost data).
-Then the **research kit** (§10: R2 + R4 + R8 together). Then R3 → R7 (before relying on early
+Then the **research kit** (§10: R2 + R4 + R8 together, done). Then R3 → R7 (before relying on early
 years) → R5 → R6. R9 only if the earlier steps show there's something to find. R1 + R2 + R4 give useful answers on their own. Your manual tuning in the
 Backtest Lab can continue meanwhile.
 
@@ -335,7 +335,7 @@ Backtest Lab can continue meanwhile.
 spend, and bring back only a compact summary for interpretation.*
 
 **What it is:** one background job, started from a **Research** page or the command line
-(`stockscreener research run --model swing --universe sp500`). It runs on the server's 4 cores
+(`stockscreener research run --user-id 1 --profile-id 1 --universe sp500`). It runs on the server's 4 cores
 like a backtest, and the Claude API stays off.
 
 **What it does, in order:**
@@ -374,6 +374,46 @@ API spend. Reading a 30 KB summary costs far fewer tokens than a session doing t
 **Later, only if it earns it:** if the machine-learning model clearly passes the §6
 acceptance criteria, it could become an optional "ML score" category in the live model. That
 would be its own approval.
+
+### 10a. As built (2026-12-03)
+
+Code in `backend/src/stockscreener/research/`; ADR `docs/decisions/0007-research-kit.md`.
+
+- **Dataset** (`dataset.py`): every `step`-th session (default 5) of each market's calendar,
+  for index members and past members. Per row: each signal's reading as the model sees it
+  (`sig:*`, from the model with everything switched on at weight 1, keeping its half-lives and
+  freshness), the raw value of continuous signals (`raw:*`), the studied model's composite,
+  categories, rating and confidence, context (sector, index membership that day, 63-day
+  volatility, average daily traded value in USD, the benchmark above its 200-day average /
+  in high volatility), and the labels `fwd{5,10,21,63,126,252}` (bought at the next open, sold
+  at the close h sessions later), minus the benchmark (`_xb`) and minus the sector average
+  (`_xs`). Every catalog signal always has a column. Saved as zstd Parquet plus a `.json` with
+  the settings and model, in `RESEARCH_DIR` (`/data/research`, a Docker volume).
+- **Splits** (`config.py`): design up to 2019 when prices start by 2010, otherwise up to
+  2021; validation to 2023; holdout after (left out unless the run asks for it, with a
+  warning). Rows whose label would cross a boundary are dropped (embargo).
+- **Scorecard** (`scorecard.py`, design years only): IC, Newey-West t, share of positive dates
+  per signal and per market; decay over all horizons; quintiles and whether they're monotonic;
+  sector-neutral IC; IC of the raw value; turnover; IC by year and by regime; one validation
+  check. Verdicts: keep / works backwards (flip) / drop: |t| > 3, or |t| > 2 for documented
+  groups (relative, momentum, valuation, quality, earnings, insiders, growth); signals that
+  clearly point opposite ways in the US and Canada are dropped. The report states how many
+  passes luck alone would give.
+- **Models** (`models.py`): yearly walk-forward with an expanding window (4 training years
+  first, embargo before each test year); signal selection repeated inside each fold. Features
+  are percentiles per date and market. Current model, equal weights, IC-weighted (ICIR, half
+  shrunk to equal), ridge (positive weights after flipping), gradient-boosted trees
+  (`HistGradientBoostingRegressor`) and the same trees with no interactions. Per model: IC,
+  t, design/validation split, top-minus-bottom fifth, paired t vs the current model. Trees
+  count as "clearly better" only with ≥ 0.010 more IC and paired t > 2 over the best linear
+  model. Permutation importance (last year) and conditional-IC interactions.
+- **Suggestion** (`suggest.py`): kept signals weighted by IC, dropped and flipped ones at 0
+  (weights can't be negative, so flips are listed for a person), groups by summed IC; news,
+  untested groups, thresholds and rules unchanged. Saved as a new version only on request.
+- **Outputs** (`report.py`): `report.md` and `summary.json` (shrinks itself below 30 KB),
+  plus `suggested_model.json`. The trial count (finished backtests + research runs) is in
+  both.
+- **Not built yet:** the holdout lock (R6), the survivorship fix (R7), new signals (R3).
 
 ## 11. Second pass: gaps found and how the plan changed
 

@@ -235,6 +235,41 @@ means nothing to trigger an update).
 | Follow logs | `docker compose -f infra/docker-compose.yml --env-file .env logs -f worker` |
 | List users | `docker compose -f infra/docker-compose.yml --env-file .env exec api stockscreener list-users` |
 | Restart everything | `docker compose -f infra/docker-compose.yml --env-file .env restart` |
+| Export a research run | `docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener research export 7 --out /data/research/out_7` |
+
+### Research runs: getting the files
+
+The Research page downloads `report.md`, `summary.json` and `suggested_model.json` directly.
+The dataset itself (`run_<id>.parquet`, often a few hundred MB) stays in the `research` volume.
+To copy it off the server (e.g. to analyse it again on another computer):
+
+```bash
+docker compose -f infra/docker-compose.yml --env-file .env cp worker:/data/research/run_7.parquet .
+docker compose -f infra/docker-compose.yml --env-file .env cp worker:/data/research/run_7.json .
+# on your computer (PowerShell), then delete the copies on the server (rm run_7.*):
+#   scp -i "$env:USERPROFILE\.ssh\oracle_stockscreener" "ubuntu@<PUBLIC_IP>:~/stockscreener/run_7.*" .
+```
+
+A run can also be started and exported from the command line:
+
+```bash
+docker compose -f infra/docker-compose.yml --env-file .env exec worker \
+  stockscreener research run --user-id 1 --profile-id 1 --universe sp500
+docker compose -f infra/docker-compose.yml --env-file .env exec worker \
+  stockscreener research export 7 --out /data/research/out_7
+```
+
+### Analysing a dataset on a Windows PC (optional)
+
+Only the analysis runs locally; the dataset is built on the server. About 3 GB of RAM for the
+full S&P 500. Keep the files on the SSD if you can (the HDD works, just slower to load).
+
+1. Install uv (PowerShell): `powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+2. Get the code: `git clone https://github.com/Shiver6AM/StockScreener` (or download the ZIP
+   from GitHub), then `cd StockScreener\backend` and `uv sync --no-dev`.
+3. Put `run_7.parquet` and `run_7.json` in one folder, then:
+   `uv run stockscreener research analyze C:\research\run_7.parquet --out C:\research\out_7`
+4. Open `out_7\report.md`; upload it with `summary.json` to Claude for a second opinion.
 
 ## Troubleshooting
 

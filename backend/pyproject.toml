@@ -21,6 +21,7 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "redis>=5.2",
+    "scikit-learn>=1.6",
     "sqlalchemy[asyncio]>=2.0.36",
     "ta-lib>=0.8.3.post1",
     "typer>=0.15",
@@ -69,7 +70,7 @@ plugins = ["pydantic.mypy"]
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["arq.*", "exchange_calendars.*", "yfinance.*", "transformers.*"]
+module = ["arq.*", "exchange_calendars.*", "yfinance.*", "transformers.*", "sklearn.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

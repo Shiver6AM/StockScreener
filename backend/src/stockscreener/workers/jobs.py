@@ -316,3 +316,11 @@ async def backtest_job(ctx: dict[str, Any], run_id: int) -> None:
 
     async with get_sessionmaker()() as db:
         await execute(db, run_id)
+
+
+async def research_job(ctx: dict[str, Any], run_id: int) -> None:
+    """Run one research run (queued from the Research page)."""
+    from stockscreener.research.service import execute
+
+    async with get_sessionmaker()() as db:
+        await execute(db, run_id)

@@ -431,8 +431,12 @@ embargo); the holdout is never touched (until R6 exists, keep `validation_end` b
    paired Newey-West t > 2.
 2. **Daily scores** (pass 2): the chosen weights are scored on every session with a low Buy
    cutoff ("permissive"), so each trial can set its own cutoff while the model's own rules
-   (confidence, liquidity, earnings blackout) still hold buys back as live. The current model
-   is scored too, for comparison.
+   (liquidity, earnings blackout) still hold buys back as live. The low-confidence rule is
+   off for past years in both the chosen and the current model: confidence counts the data
+   present, and news (and some insider/earnings data) only exists from when the app started
+   collecting it, so early-year confidence is understated and the rule would turn every Buy
+   into Hold. The suggested model keeps the rule for live use. The current model is scored
+   too, for comparison.
 3. **Trading rules** (`rules.py`, `search.py`): a grid of stocks held × look-for-buys interval ×
    stop loss × longest hold (16 settings quick, 108 full; different for swing and long-term),
    each a full `simulate` run on design years with costs, judged by Sharpe after costs. The

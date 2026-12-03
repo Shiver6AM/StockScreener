@@ -1,6 +1,7 @@
 """Optimizer: overfitting checks, plateau choice, grids, cutoffs, random portfolios,
 weight candidates, and an end-to-end run on a small synthetic market."""
 
+from dataclasses import replace
 from datetime import date, timedelta
 
 import numpy as np
@@ -27,7 +28,12 @@ from stockscreener.optimize.config import (
 from stockscreener.optimize.pipeline import run_offline
 from stockscreener.optimize.report import build_report, build_summary
 from stockscreener.optimize.rules import choose, heatmap, plateau, shuffled
-from stockscreener.optimize.search import final_config, permissive, recommended_strategy
+from stockscreener.optimize.search import (
+    final_config,
+    for_history,
+    permissive,
+    recommended_strategy,
+)
 from stockscreener.optimize.weights import candidates
 from stockscreener.research.report import size
 from stockscreener.scoring.config import ModelConfig, long_term_default, swing_default
@@ -155,6 +161,9 @@ def test_permissive_and_final_config_are_valid(make) -> None:  # type: ignore[no
         assert t.strong_sell <= t.sell < t.buy <= t.strong_buy
         assert t.buy == round(entry, 1)
         assert fin.categories == cfg.categories
+        assert fin.rules == cfg.rules  # live keeps the low-confidence rule
+    assert lo.rules.min_confidence == 0 and for_history(cfg).rules.min_confidence == 0
+    assert lo.rules.min_avg_dollar_volume_usd == cfg.rules.min_avg_dollar_volume_usd
 
 
 # --- random portfolios ----------------------------------------------------------------
@@ -238,3 +247,37 @@ def test_offline_run_end_to_end() -> None:
     assert size(summary) < 30_000
     report = build_report(res, "Swing", date(2026, 1, 1), 40)
     assert "not investment advice" in report
+
+
+def test_runs_without_news_history() -> None:
+    """Regression: with no news in past years confidence stays under the model's minimum, and
+    the low-confidence rule used to turn every Buy into Hold, so no rules setting traded."""
+    w = big_world()
+    w = replace(w, inputs=[replace(inp, news=[]) for inp in w.inputs])
+    cfg = long_term_default()
+    ctx = context(w, cfg)
+    res = run_offline(ctx, w.inputs)
+    assert "error" not in res, res.get("error")
+    assert res["checks"]["design"]["trades"]
+    assert res["suggested"].rules.min_confidence == cfg.rules.min_confidence
+
+
+def test_no_trades_message() -> None:
+    from stockscreener.optimize.pipeline import no_trades
+    from stockscreener.optimize.rules import SimData
+    from stockscreener.optimize.search import Windows
+
+    days = [date(2020, 1, 2) + timedelta(days=i) for i in range(3)]
+    sc = ScoreSeries(
+        days,
+        np.full(3, 50.0),
+        np.full(3, 10, dtype=np.int16),
+        ["Hold"] * 3,
+        np.zeros((3, 1)),
+        np.zeros((3, 0)),
+        [None] * 3,
+    )
+    ref = SecurityRef(1, "A", "US", "USD")
+    data = SimData([SimSecurity(ref, "A", price_series_empty(), sc, None)], [], {}, [], "CAD")
+    msg = no_trades(data, Windows((days[0], days[-1]), None))
+    assert "0 of 3 stock-days" in msg

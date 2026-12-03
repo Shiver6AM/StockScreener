@@ -83,10 +83,21 @@ def cutoff_levels(
     return sorted(entries), sorted(exits)
 
 
+def for_history(config: ModelConfig) -> ModelConfig:
+    """The model as used on past years: without the low-confidence rule. Confidence counts
+    the data present, and news (plus some insider and earnings data) only exists from when
+    the app started collecting it, so in early years nearly every score is "low confidence"
+    and the rule would turn every Buy into Hold. Liquidity and the earnings blackout still
+    apply. The suggested model keeps the rule for live use."""
+    rules = config.rules.model_copy(update={"min_confidence": 0})
+    return config.model_copy(update={"rules": rules})
+
+
 def permissive(config: ModelConfig, entries: list[float]) -> ModelConfig:
     """The chosen weights with a Buy cutoff low enough for every entry level to be tried;
-    each trial then sets its own level (min_entry_score), and the model's rules (earnings
-    blackout, liquidity, confidence) still hold buys back exactly as live."""
+    each trial then sets its own level (min_entry_score), and the model's liquidity and
+    earnings-blackout rules still hold buys back as live (see `for_history`)."""
+    config = for_history(config)
     th = config.thresholds
     buy = min([*entries, th.buy])
     sell = min(th.sell, buy - 0.5)
@@ -265,6 +276,7 @@ def checks_stage(
     }
     current = default_strategy(horizon).model_copy(
         update={
+            "min_confidence": 0,  # see for_history
             "commission": spec.commission,
             "slippage_bps": spec.slippage_bps,
             "fx_fee_pct": spec.fx_fee_pct,

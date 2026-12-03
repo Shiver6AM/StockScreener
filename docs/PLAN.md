@@ -168,6 +168,12 @@ Free-data limits: real-time US is free only for a single exchange (IEX) or with 
 - [ ] **Step 3:** real-time TSX via IBKR market data (with Phase 8; paid, owner approval)
 - [ ] Point-in-time: a bar is available at its close; intraday signals stay out of the daily `score()` unless a profile opts in
 
+### B4. Systematic model optimization *(requested 2026-12-02, plan drafted, not scheduled)*
+
+Plan and research in `docs/MODEL_OPTIMIZATION.md`. Pieces R1–R6 need approval one by one; R1
+(start collecting analyst-estimate and short-interest snapshots, 20 years of prices) is the
+time-sensitive one.
+
 ## Working agreements
 
 - Small PRs/commits per task, with tests. Update docs when behaviour changes.

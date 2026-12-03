@@ -161,9 +161,11 @@ def test_permissive_and_final_config_are_valid(make) -> None:  # type: ignore[no
         assert t.strong_sell <= t.sell < t.buy <= t.strong_buy
         assert t.buy == round(entry, 1)
         assert fin.categories == cfg.categories
-        assert fin.rules == cfg.rules  # live keeps the low-confidence rule
-    assert lo.rules.min_confidence == 0 and for_history(cfg).rules.min_confidence == 0
-    assert lo.rules.min_avg_dollar_volume_usd == cfg.rules.min_avg_dollar_volume_usd
+        assert fin.categories == cfg.categories  # live keeps its news weight
+    hist = for_history(cfg)
+    assert hist.category_weight("news") == 0 and lo.category_weight("news") == 0
+    assert hist.rules == cfg.rules  # the confidence rule still applies
+    assert hist.category_weight("technical") == cfg.category_weight("technical")
 
 
 # --- random portfolios ----------------------------------------------------------------
@@ -249,17 +251,34 @@ def test_offline_run_end_to_end() -> None:
     assert "not investment advice" in report
 
 
-def test_runs_without_news_history() -> None:
-    """Regression: with no news in past years confidence stays under the model's minimum, and
-    the low-confidence rule used to turn every Buy into Hold, so no rules setting traded."""
+def _news_heavy() -> ModelConfig:
+    cfg = swing_default()
+    cats = dict(cfg.categories)
+    cats["news"] = cats["news"].model_copy(update={"weight": 3.0})
+    return cfg.model_copy(update={"categories": cats})
+
+
+def test_confidence_ignores_missing_news_history() -> None:
+    """Regression: past years have no news, so counting news made confidence fall under the
+    model's minimum and every Buy became Hold (no trades: "No trading-rules setting produced
+    a result"). Confidence is now measured on technicals and fundamentals for past years."""
     w = big_world()
     w = replace(w, inputs=[replace(inp, news=[]) for inp in w.inputs])
-    cfg = long_term_default()
-    ctx = context(w, cfg)
-    res = run_offline(ctx, w.inputs)
+    cfg = _news_heavy()
+    res = run_offline(context(w, cfg), w.inputs)
     assert "error" not in res, res.get("error")
     assert res["checks"]["design"]["trades"]
+    assert res["suggested"].category_weight("news") == 3.0
     assert res["suggested"].rules.min_confidence == cfg.rules.min_confidence
+
+
+def test_missing_fundamentals_still_count_against_confidence() -> None:
+    """The long-term model is mostly fundamentals; with none at all (this synthetic world has
+    no filings) confidence stays low, nothing is rated Buy, and the error says so."""
+    w = big_world()
+    w = replace(w, inputs=[replace(inp, news=[]) for inp in w.inputs])
+    res = run_offline(context(w, long_term_default()), w.inputs)
+    assert "stock-days were rated Buy" in res.get("error", "")
 
 
 def test_no_trades_message() -> None:

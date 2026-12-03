@@ -625,8 +625,8 @@ portfolios, a bootstrap and leave-one-year-out. The final holdout years stay uns
   the deflated Sharpe allows for them.
 - A quick run on the S&P 500 takes roughly one to three hours, and a full run several hours
   (leave it overnight). Only one runs at a time.
-- The low-confidence rule is switched off for past years, because news (and some insider and
-  earnings data) only exists from when the app started collecting it. Saved versions keep it.
+- News only exists from when the app started collecting it, so for past years confidence is
+  measured on technicals and fundamentals only. Saved versions keep their news weights.
 - Good past results don't promise future ones. Paper-trade before trusting a model.
 
 <!-- term: moving_averages | title: Moving averages (SMA, EMA) | group: Trend | covers: ind:sma_20, ind:sma_50, ind:sma_200, ind:ema_12, ind:ema_26, signal:trend.price_vs_sma200, signal:trend.sma50_vs_sma200 -->

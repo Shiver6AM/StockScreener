@@ -20,10 +20,12 @@ Each rules setting is a full `backtest.simulate` run (next-open fills, stops, co
 so the result means what a Backtest Lab run means. To try several buy/sell cutoffs without
 rescoring, the chosen weights are scored once with a low Buy threshold. Each trial then sets
 `min_entry_score` / `exit_below_score`. Entry still requires a Buy rating, so the model's
-vetoes (liquidity, earnings blackout) apply as live. The low-confidence rule is switched off
-for past years (`search.for_history`): news exists only from when the app started collecting
-it, so confidence in early years is understated, and the rule made every rating Hold (no
-trades at all). The suggested model keeps the rule. The winner is the setting
+vetoes (confidence, liquidity, earnings blackout) apply as live. For past years the news
+category is set to weight 0 (`search.for_history`): news exists only from when the app started
+collecting it, so counting it understated confidence and the rule made every rating Hold (no
+trades at all). Confidence is then measured on technicals and fundamentals where they exist.
+The composite is unchanged (a missing category already counts for nothing), and the suggested
+model keeps its news weights. The winner is the setting
 with the best average of itself and its grid neighbours, not the single best cell.
 
 ## Overfitting checks are part of the result

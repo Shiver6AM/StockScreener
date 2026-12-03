@@ -84,13 +84,18 @@ def cutoff_levels(
 
 
 def for_history(config: ModelConfig) -> ModelConfig:
-    """The model as used on past years: without the low-confidence rule. Confidence counts
-    the data present, and news (plus some insider and earnings data) only exists from when
-    the app started collecting it, so in early years nearly every score is "low confidence"
-    and the rule would turn every Buy into Hold. Liquidity and the earnings blackout still
-    apply. The suggested model keeps the rule for live use."""
-    rules = config.rules.model_copy(update={"min_confidence": 0})
-    return config.model_copy(update={"rules": rules})
+    """The model as used on past years: news left out. News only exists from when the app
+    started collecting it, so in past years the news category was always missing and the
+    confidence (the share of the model's data present) was understated, and the
+    low-confidence rule turned nearly every Buy into Hold. With news at weight 0, confidence
+    is measured on technicals and fundamentals where they exist, and the rule still applies.
+    The composite is unchanged (a missing category already counts for nothing). The
+    suggested model keeps its news weights for live use."""
+    if config.category_weight("news") <= 0:
+        return config
+    cats = dict(config.categories)
+    cats["news"] = cats["news"].model_copy(update={"weight": 0.0})
+    return config.model_copy(update={"categories": cats})
 
 
 def permissive(config: ModelConfig, entries: list[float]) -> ModelConfig:
@@ -276,7 +281,7 @@ def checks_stage(
     }
     current = default_strategy(horizon).model_copy(
         update={
-            "min_confidence": 0,  # see for_history
+            "min_confidence": 0,  # like the chosen rules: the model's own rule decides
             "commission": spec.commission,
             "slippage_bps": spec.slippage_bps,
             "fx_fee_pct": spec.fx_fee_pct,

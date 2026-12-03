@@ -12,6 +12,7 @@ from arq.connections import RedisSettings
 
 from stockscreener.config import get_settings
 from stockscreener.workers.jobs import (
+    analyst_snapshots,
     backfill_security,
     backtest_job,
     bootstrap,
@@ -58,6 +59,7 @@ class WorkerSettings:
         news_ingest,
         sec_daily,
         yahoo_fundamentals,
+        analyst_snapshots,
         score_universe_job,
         func(backtest_job, timeout=6 * 3600),
     ]
@@ -76,6 +78,8 @@ class WorkerSettings:
         # Scores after the evening price/signal/SEC updates, and after Saturday's fundamentals
         cron(score_universe_job, weekday=WEEKDAYS, hour=21, minute=45, timeout=2 * 3600),
         cron(score_universe_job, weekday=5, hour=11, minute=40, timeout=2 * 3600),
+        # Analyst/short-interest snapshots, after the scores (Yahoo, ~5 s per stock)
+        cron(analyst_snapshots, weekday=WEEKDAYS, hour=22, minute=20, timeout=3 * 3600),
     ]
     on_startup = on_startup
     max_jobs = 4

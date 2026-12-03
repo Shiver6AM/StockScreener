@@ -147,6 +147,16 @@ research data lost:
   interest alone, though the edge weakens a lot once microcaps are excluded ([Hong et al.][dtc]).
   Canadian short positions: check whether CIRO's reports are usable.
 
+**Collected since R1 (2026-12-03), every weekday evening** (`analyst_snapshots` job, tables
+`analyst_snapshots` and `estimate_snapshots`): per stock, the current-month recommendation
+counts, mean recommendation, price targets, and Yahoo's short-interest fields (shares short,
+prior month, settlement date, days to cover, % of float); per forecast period (0q, +1q, 0y,
++1y), the EPS and revenue consensus with analyst counts, the EPS consensus 7/30/60/90 days ago
+and the up/down revision counts. Rows are keyed by the market-local date; `fetched_at` is the
+point-in-time stamp. Yahoo's short interest is US-only in practice, so TSX short data still
+needs another source. FINRA's own files are not used yet: Yahoo already republishes the same
+twice-monthly figures.
+
 ## 5. How to analyse it: the funnel
 
 ### Step 0. Split the time first, before looking at anything
@@ -293,7 +303,7 @@ research aid rather than a trading signal.
 
 | # | Piece | What it gives you | Size |
 |---|---|---|---|
-| R1 | **Snapshot collection now**: daily analyst estimates/recommendations, short interest; `PRICE_HISTORY_YEARS=20` | Data that can't be recovered later | Small |
+| R1 | ✅ *Built 2026-12-03.* **Snapshot collection now**: daily analyst estimates/recommendations, short interest; `PRICE_HISTORY_YEARS=20` (plus Bank of Canada's legacy noon rate for USD/CAD back to May 2007) | Data that can't be recovered later | Small |
 | R2 | **Research dataset job** (§4a) + CLI export to Parquet | Everything below runs on it | Medium |
 | R3 | **New signals** from §2: 12-1 momentum, 1-month reversal, sector-relative valuation, gross profitability, opportunistic-insider filter, (later) estimate revisions | Fills the biggest gaps vs the research | Medium |
 | R4 | **Signal scorecard** page (§5 step 1), with scaling comparison (step 2) | See which signals earn their place | Medium |
@@ -306,7 +316,7 @@ research aid rather than a trading signal.
 
 Every piece extends the look-ahead test suite, as for the backtester.
 
-**Suggested order:** R0 (done) and R1 first (R1 because every week of delay is lost data).
+**Suggested order:** R0 and R1 (both done) first (R1 because every week of delay is lost data).
 Then the **research kit** (§10: R2 + R4 + R8 together). Then R3 → R7 (before relying on early
 years) → R5 → R6. R9 only if the earlier steps show there's something to find. R1 + R2 + R4 give useful answers on their own. Your manual tuning in the
 Backtest Lab can continue meanwhile.
@@ -314,8 +324,8 @@ Backtest Lab can continue meanwhile.
 ## 9. Who does what
 
 - **You:** approve the pieces. Run baselines in the Backtest Lab now (each default model, S&P
-  500 and TSX 60, full history, default costs) and send screenshots. Decide whether to raise
-  `PRICE_HISTORY_YEARS`.
+  500 and TSX 60, full history, default costs) and send screenshots. Set
+  `PRICE_HISTORY_YEARS=20` in the server's `.env` (done in R1's defaults).
 - **Me:** build the approved pieces. Read scorecards and optimizer output with you. Propose
   the structural changes (signals to add, drop or flip) with the evidence behind each.
 

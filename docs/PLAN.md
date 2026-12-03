@@ -170,9 +170,13 @@ Free-data limits: real-time US is free only for a single exchange (IEX) or with 
 
 ### B4. Systematic model optimization *(requested 2026-12-02, plan drafted, not scheduled)*
 
-Plan and research in `docs/MODEL_OPTIMIZATION.md`. Pieces R1–R6 need approval one by one; R1
-(start collecting analyst-estimate and short-interest snapshots, 20 years of prices) is the
-time-sensitive one.
+Plan and research in `docs/MODEL_OPTIMIZATION.md`. Pieces need approval one by one.
+
+- [x] R0: backtest fixes (overlap-corrected t-stats, equal-weight benchmark) — 2026-12-02
+- [x] R1: daily analyst-estimate/recommendation/short-interest snapshots
+  (`analyst_snapshots` job, weekdays 22:20 Toronto); 20 years of prices (history re-downloads
+  once when `PRICE_HISTORY_YEARS` grows); USD/CAD noon rates back to 2007-05-01 — 2026-12-03
+- [ ] R2–R9: not approved yet
 
 ## Working agreements
 

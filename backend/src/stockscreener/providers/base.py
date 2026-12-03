@@ -93,6 +93,10 @@ class FxProvider(Protocol):
         """Columns: date (Date), rate (Float64) = CAD per 1 USD."""
         ...
 
+    async def usd_cad_noon(self, start: date, end: date) -> pl.DataFrame:
+        """Legacy noon rate for the years before the main series (same columns)."""
+        ...
+
 
 class UniverseProvider(Protocol):
     name: str

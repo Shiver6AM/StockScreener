@@ -3,9 +3,11 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from stockscreener import auth
+from stockscreener.config import get_settings
 from stockscreener.db.models import User
 from stockscreener.db.session import get_sessionmaker
 
@@ -38,11 +40,28 @@ async def get_token(creds: BearerCreds) -> str:
 Token = Annotated[str, Depends(get_token)]
 
 
-async def get_current_user(db: DbSession, token: Token) -> User:
-    user = await auth.user_for_token(db, token)
-    if user is None:
-        raise _unauthorized()
+async def owner_account(db: AsyncSession) -> User | None:
+    """The account used while sign-in is off: the first admin (else the first user)."""
+    user: User | None = await db.scalar(
+        select(User).order_by(User.is_admin.desc(), User.id).limit(1)
+    )
     return user
+
+
+async def get_current_user(db: DbSession, creds: BearerCreds) -> User:
+    if creds is not None and creds.scheme.lower() == "bearer":
+        user = await auth.user_for_token(db, creds.credentials)
+        if user is not None:
+            return user
+    if get_settings().auth_disabled:
+        owner = await owner_account(db)
+        if owner is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Sign-in is off, but there's no account yet: run create-user first.",
+            )
+        return owner
+    raise _unauthorized()
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]

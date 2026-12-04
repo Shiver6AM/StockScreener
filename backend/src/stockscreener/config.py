@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     # Login sessions
     session_ttl_hours: int = Field(default=24 * 14, ge=1)
     min_password_length: int = Field(default=12, ge=8)
+    # Sign-in parked: every request acts as the first admin account (see .env.example).
+    # Only safe while the app is reachable just by you (Tailscale).
+    auth_disabled: bool = False
 
     # Oracle Always Free idle-reclamation guard (see docs/ARCHITECTURE.md §3)
     idle_threshold_pct: float = 20.0

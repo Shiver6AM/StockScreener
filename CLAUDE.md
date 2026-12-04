@@ -46,7 +46,7 @@ The look-ahead-bias suite (`tests/lookahead`) must always pass; extend it with a
 
 - `backend/src/stockscreener/`: `config.py` (settings), `auth.py` (users/sessions), `resources.py` (Oracle idle guard), `db/` (models, session), `api/` (FastAPI), `workers/` (ARQ jobs + cron), `cli.py`.
 - `backend/migrations/`: hand-written Alembic migrations. `tests/integration/test_system.py` runs `alembic check`, so models and migrations must match.
-- Auth: opaque bearer tokens, stored as SHA-256 hashes in `user_sessions` (see `docs/decisions/0001-auth-bearer-sessions.md`).
+- Auth: opaque bearer tokens, stored as SHA-256 hashes in `user_sessions` (see `docs/decisions/0001-auth-bearer-sessions.md`). `AUTH_DISABLED=true` parks sign-in: requests without a valid token act as the first admin (`api/deps.owner_account`) and the UI skips its login page. Owner's choice while the app is private on Tailscale; turn it off before sharing.
 - `markets.py` (US/TSX, calendars, symbol forms), `providers/` (yahoo, tiingo, bankofcanada, wikipedia, router), `ingestion/` (universes, prices, fx, signals, job tracking), `technicals/` (indicators, patterns/events, normalized signals), `prices.py` (adjusted closes), `securities.py`.
 - Securities store symbols without suffix plus `market` (`RY` + `TSX`); show them with `display_symbol` (`RY.TO`).
 - Fundamentals: `providers/sec.py` (EDGAR; needs `SEC_USER_AGENT`), `providers/yahoo_fundamentals.py`, `fundamentals/` (concepts, facts = point-in-time extraction, metrics = TTM snapshots + daily valuation, signals, form4, mapping = CIK matching). Facts keep every published version with `available_at` (EDGAR acceptance time, read as US Eastern = conservative). Never use facts without filtering on `available_at`.

@@ -147,7 +147,8 @@ class Prepared:
     first_news: date | None
 
 
-def _obs(frame: pl.DataFrame, market: str, since: date, until: date) -> list[SignalObs]:
+def signal_obs(frame: pl.DataFrame, market: str, since: date, until: date) -> list[SignalObs]:
+    """Signal rows dated in [since, until], known at their session's close."""
     rows = frame.filter(pl.col("date").is_between(since, until)).select(
         "signal_type", "date", "score", "value"
     )
@@ -169,14 +170,14 @@ def build_pit(
     ref = inp.ref
     cont_back, event_back = lookbacks([config])
     since = start - max(cont_back, event_back)
-    tech = signal_frame(inp.bars, benchmark)
-    signals = _obs(tech, ref.market, since, end)
+    tech = signal_frame(inp.bars, benchmark, config.technicals)
+    signals = signal_obs(tech, ref.market, since, end)
     trades = inp.trades if inp.trades is not None else pl.DataFrame()
     if inp.facts:
         panel = daily_panel(
             inp.facts, inp.bars, trades, fx_frame, ref.market, ref.currency, inp.sector
         )
-        signals += _obs(fundamental_signal_frame(panel), ref.market, since, end)
+        signals += signal_obs(fundamental_signal_frame(panel), ref.market, since, end)
     if inp.trades is not None and not inp.trades.is_empty():
         for d, avail, n in cluster_buy_events(inp.trades):
             if since <= d <= end:

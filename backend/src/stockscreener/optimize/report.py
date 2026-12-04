@@ -91,6 +91,11 @@ def build_summary(
 DEEP_KNOBS = 40  # knobs kept in summary.json (most influential first)
 
 
+def changes_order(changes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Indicator settings first, then the biggest weight changes."""
+    return sorted(changes, key=lambda c: (c.get("kind") != "indicator", -abs(c["to"] - c["from"])))
+
+
 def deep_lines(deep: dict[str, Any] | None) -> list[str]:
     """The deep search's section of report.md (R10a)."""
     if not deep:
@@ -135,7 +140,10 @@ def deep_lines(deep: dict[str, Any] | None) -> list[str]:
         "|---|---|---|---|",
     ]
     for k in deep["knobs"][:15]:
-        lines.append(f"| {k['label']} | {k['base']:g} | {_f(k['best'])} | {_f(k['range'], 4)} |")
+        lines.append(
+            f"| {k['label']} | {k.get('base_label', k['base'])} | "
+            f"{k.get('best_label', _f(k['best']))} | {_f(k['range'], 4)} |"
+        )
     if ch["changes"]:
         lines += [
             "",
@@ -144,9 +152,9 @@ def deep_lines(deep: dict[str, Any] | None) -> list[str]:
             "| Knob | From | To |",
             "|---|---|---|",
         ]
-        big = sorted(ch["changes"], key=lambda c: -abs(c["to"] - c["from"]))
+        big = changes_order(ch["changes"])
         for c in big[:25]:
-            lines.append(f"| {c['label']} | {c['from']:g} | {c['to']:g} |")
+            lines.append(f"| {c['label']} | {c['from_label']} | {c['to_label']} |")
         if len(big) > 25:
             lines.append(f"| … and {len(big) - 25} more | | |")
     return [*lines, ""]

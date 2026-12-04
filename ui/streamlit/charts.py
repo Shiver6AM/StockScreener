@@ -529,7 +529,7 @@ def build_knob_ranges(knobs: list[dict[str, Any]], top: int = 25) -> go.Figure:
 
 def build_sensitivity(knob: dict[str, Any], current_ic: float | None = None) -> go.Figure:
     """Deep search: design IC for each value of one knob, the rest as the current model."""
-    xs = [f"{v:g}" for v in knob["values"]]
+    xs = knob.get("labels") or [f"{v:g}" for v in knob["values"]]
     colors = ["#e45756" if v == knob["base"] else "#4c78a8" for v in knob["values"]]
     fig = go.Figure(
         go.Bar(

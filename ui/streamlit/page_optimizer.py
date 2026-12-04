@@ -103,6 +103,12 @@ def _form() -> None:
             help=opts.get("deep")
             or "Also tries thousands of weightings inside technical and fundamental.",
         )
+        deep_ind = st.checkbox(
+            "Also try indicator settings (RSI length, MACD, …)",
+            value=False,
+            help=opts.get("deep_indicators")
+            or "The deep search also tries other indicator lengths and thresholds.",
+        )
         name = st.text_input("Name (optional)", max_chars=120)
         go = st.form_submit_button("Start", type="primary")
     if go:
@@ -116,7 +122,8 @@ def _form() -> None:
             "random_portfolios": int(random_n),
             "research_run_id": rr["id"] if rr else None,
             "max_stocks": 40 if trial else None,
-            "deep": bool(deep),
+            "deep": bool(deep or deep_ind),
+            "deep_indicators": bool(deep_ind),
         }
         body = {"profile_id": profile["id"], "name": name or None, "spec": spec}
         if call(lambda c: c.create_optimizer(body)):
@@ -361,9 +368,18 @@ def _deep(deep: dict[str, Any]) -> None:
             "**Changes in the chosen weighting** (the best plateau, shrunk halfway toward "
             'equal weights). It competes as "Deep search" in the Weightings tab.'
         )
-        rows = sorted(changes, key=lambda c: -abs(c["to"] - c["from"]))
+        rows = sorted(
+            changes, key=lambda c: (c.get("kind") != "indicator", -abs(c["to"] - c["from"]))
+        )
         st.dataframe(
-            [{"Knob": c["label"], "From": c["from"], "To": c["to"]} for c in rows],
+            [
+                {
+                    "Knob": c["label"],
+                    "From": c.get("from_label", c["from"]),
+                    "To": c.get("to_label", c["to"]),
+                }
+                for c in rows
+            ],
             hide_index=True,
             width="stretch",
         )

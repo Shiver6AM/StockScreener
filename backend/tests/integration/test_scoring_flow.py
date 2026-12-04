@@ -13,7 +13,9 @@ from stockscreener.db.models import PriceBar, Score, Security, Signal, Watchlist
 from stockscreener.markets import last_completed_session, session_close_utc, sessions
 from stockscreener.scoring.catalog import signal_catalog
 from stockscreener.scoring.config import swing_default
+from stockscreener.scoring.engine import ScoreResult
 from stockscreener.scoring.service import score_now, score_universe
+from stockscreener.technicals.settings import TechnicalSettings
 
 
 async def _seed(db: AsyncSession) -> Security:
@@ -191,3 +193,44 @@ async def test_live_score_ignores_rows_published_later(db: AsyncSession) -> None
     assert after.to_dict() == before.to_dict()
     later = (await score_now(db, [sec], swing_default(), now + timedelta(hours=2)))[sec.id]
     assert "event.breakdown_20d" in {c.signal_type for c in later.contributions}
+
+
+async def test_live_score_recomputes_technicals_for_custom_settings(db: AsyncSession) -> None:
+    """R10b: stored signals use the default indicator settings; a model with its own settings
+    gets its technical signals recomputed from prices (and only from bars already closed)."""
+    sec = await _seed(db)
+    now = datetime.now(UTC)
+    base = swing_default()
+    custom = base.model_copy(update={"technicals": TechnicalSettings(rsi_period=7, roc_period=10)})
+
+    def rsi(res: ScoreResult) -> float:
+        return next(c.signal_score for c in res.contributions if c.signal_type == "momentum.rsi14")
+
+    stored = (await score_now(db, [sec], base, now))[sec.id]
+    assert rsi(stored) == 0.6  # the seeded row
+    mine = (await score_now(db, [sec], custom, now))[sec.id]
+    assert rsi(mine) != 0.6  # recomputed from the rising closes
+    # the future-dated stored row is gone with the rest of the stored technicals
+    assert "event.death_cross" not in {c.signal_type for c in mine.contributions}
+    # a price bar from after `now` doesn't leak in
+    await db.execute(
+        insert(PriceBar)
+        .values(
+            [
+                {
+                    "security_id": sec.id,
+                    "date": now.date() + timedelta(days=3),
+                    "open": 1,
+                    "high": 1,
+                    "low": 1,
+                    "close": 1,
+                    "volume": 50_000_000,
+                    "source": "test",
+                }
+            ]
+        )
+        .on_conflict_do_nothing()
+    )
+    await db.commit()
+    again = (await score_now(db, [sec], custom, now))[sec.id]
+    assert again.to_dict() == mine.to_dict()

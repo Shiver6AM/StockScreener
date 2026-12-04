@@ -7,7 +7,7 @@ Both rebuild the causal history once per stock and score with the unchanged `sco
 
 import asyncio
 import multiprocessing
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from concurrent.futures import Executor, ProcessPoolExecutor
 from dataclasses import dataclass
 from datetime import date
@@ -24,15 +24,19 @@ from stockscreener.backtest.history import (
     build_pit,
     price_series,
     score_series,
+    signal_obs,
 )
 from stockscreener.backtest.service import Membership, load_inputs
 from stockscreener.db.models import Security
 from stockscreener.markets import session_close_utc, sessions
-from stockscreener.optimize.fast import Layout, capture
+from stockscreener.optimize.fast import Layout, capture, variant_col
 from stockscreener.research.dataset import forward_returns, fwd_col, in_membership
 from stockscreener.scoring.config import ModelConfig
+from stockscreener.scoring.data import lookbacks
 from stockscreener.scoring.engine import score
-from stockscreener.scoring.pit import FxObs
+from stockscreener.scoring.pit import FxObs, PitData
+from stockscreener.technicals.settings import TechnicalSettings
+from stockscreener.technicals.signals import signal_frame
 
 BATCH = 25
 CHECK_COL = "c:_fast_check"
@@ -61,9 +65,9 @@ def sample_rows(inp: SecurityInputs, membership: Membership, s: Shared) -> pl.Da
     if not days:
         return None
     prices = price_series(inp.bars)
-    pit, _ = build_pit(
-        inp, s.benchmarks.get(ref.market), s.fx_frame, s.fx_obs, s.start, s.end, s.base
-    )
+    pits = _pits(inp, s, s.configs.values())
+    pit = pits[s.base.technicals]
+    variants = _variant_pits(inp, s) if s.capture is not None else []
     rows: list[dict[str, Any]] = []
     target = fwd_col(s.horizon)
     for d in days:
@@ -80,10 +84,13 @@ def sample_rows(inp: SecurityInputs, membership: Membership, s: Shared) -> pl.Da
             target: forward_returns(prices, i, (s.horizon,))[target],
         }
         for key, cfg in s.configs.items():
-            row[f"c:{key}"] = score(ref, as_of, view, cfg).composite
+            v = view if cfg.technicals == s.base.technicals else pits[cfg.technicals].view(as_of)
+            row[f"c:{key}"] = score(ref, as_of, v, cfg).composite
         if s.capture is not None and s.check is not None:
             row.update(capture(view, s.base, s.capture))
             row[CHECK_COL] = score(ref, as_of, view, s.check).composite
+            for vpit, types, suffix in variants:
+                row.update(capture(vpit.view(as_of), s.base, s.capture, types, suffix))
         rows.append(row)
     if not rows:
         return None
@@ -114,14 +121,47 @@ def daily_series(
     days = [d for d in sessions(ref.market, s.start, s.end) if d in prices.index]
     if not days:
         return None
-    pit, _ = build_pit(
-        inp, s.benchmarks.get(ref.market), s.fx_frame, s.fx_obs, s.start, s.end, s.base
-    )
+    pits = _pits(inp, s, s.configs.values())
     return (
         ref.id,
         prices,
-        {k: _slim(score_series(ref, pit, days, cfg)) for k, cfg in s.configs.items()},
+        {
+            k: _slim(score_series(ref, pits[cfg.technicals], days, cfg))
+            for k, cfg in s.configs.items()
+        },
     )
+
+
+def _pits(
+    inp: SecurityInputs, s: Shared, configs: Iterable[ModelConfig]
+) -> dict[TechnicalSettings, PitData]:
+    """One rebuilt history per distinct set of indicator settings (R10b)."""
+    out: dict[TechnicalSettings, PitData] = {}
+    for st in [s.base.technicals, *(c.technicals for c in configs)]:
+        if st not in out:
+            cfg = s.base.model_copy(update={"technicals": st})
+            out[st], _ = build_pit(
+                inp, s.benchmarks.get(inp.ref.market), s.fx_frame, s.fx_obs, s.start, s.end, cfg
+            )
+    return out
+
+
+def _variant_pits(inp: SecurityInputs, s: Shared) -> list[tuple[PitData, frozenset[str], str]]:
+    """For the deep search's indicator options: the technical signals each option changes,
+    recomputed with it, as a point-in-time history of their own."""
+    if s.capture is None or not s.capture.indicators:
+        return []
+    ref = inp.ref
+    cont_back, event_back = lookbacks([s.base])
+    since = s.start - max(cont_back, event_back)
+    out = []
+    for knob, i, settings in s.capture.variants(s.base.technicals):
+        frame = signal_frame(inp.bars, s.benchmarks.get(ref.market), settings).filter(
+            pl.col("signal_type").is_in(list(knob.types))
+        )
+        pit = PitData(ref, signals=signal_obs(frame, ref.market, since, s.end))
+        out.append((pit, frozenset(knob.types), variant_col("", knob.key, i)))
+    return out
 
 
 _SHARED: Shared | None = None

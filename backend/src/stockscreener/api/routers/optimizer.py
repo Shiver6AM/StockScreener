@@ -32,6 +32,13 @@ DEEP = (
     "fundamental (each group, each signal, the technical share, event half-lives). Adds "
     "roughly 10-30 minutes (quick) or 30-90 minutes (full) on the S&P 500."
 )
+DEEP_INDICATORS = (
+    "Also try indicator settings: the deep search also tries other lengths and thresholds "
+    "for the technical indicators (RSI length, MACD lengths, the long moving average, the "
+    "52-week window, breakout window, gap and volume-spike sizes, ...), one choice of each "
+    "at a time and together with the weights. Turns on the deep search. Adds roughly 10-30 "
+    "minutes more on the S&P 500."
+)
 
 
 class CreateOptimizer(BaseModel):
@@ -124,6 +131,7 @@ async def options(db: DbSession, user: CurrentUser) -> dict[str, Any]:
         "universes": UNIVERSES,
         "sizes": SIZES,
         "deep": DEEP,
+        "deep_indicators": DEEP_INDICATORS,
         "research_runs": [{"id": i, "name": n} for i, n in research],
         "defaults": OptimizerSpec().model_dump(mode="json"),
         "disclaimer": NOT_ADVICE,
@@ -154,7 +162,7 @@ async def create_run(db: DbSession, user: CurrentUser, body: dict[str, Any]) -> 
         raise _bad(ValueError("An optimizer run is already waiting or running."), 429)
     size = f"trial ({spec.max_stocks} stocks)" if spec.max_stocks else spec.size
     if spec.deep:
-        size += " · deep"
+        size += " · deep + indicators" if spec.deep_indicators else " · deep"
     default = f"{pw.profile.name} v{version.version} · {UNIVERSES[spec.universe]} · {size}"
     run = OptimizerRun(
         user_id=user.id,

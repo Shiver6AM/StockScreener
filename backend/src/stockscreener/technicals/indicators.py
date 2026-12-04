@@ -9,9 +9,13 @@ import polars as pl
 import talib
 from talib import MA_Type  # type: ignore[attr-defined]
 
+from stockscreener.technicals.settings import DEFAULT_SETTINGS, SMA_SHORT, TechnicalSettings
+
 MA_SMA = MA_Type.SMA
 
-# Each entry: indicator column -> human description (shown in the API / UI)
+# Each entry: indicator column -> human description (shown in the API / UI). Columns keep
+# these names whatever the model's settings (e.g. `rsi_14` holds the RSI at the model's
+# length); the descriptions give the default settings.
 INDICATORS: dict[str, str] = {
     "sma_20": "Simple moving average (20 days)",
     "sma_50": "Simple moving average (50 days)",
@@ -53,7 +57,11 @@ def _np(df: pl.DataFrame, col: str) -> np.ndarray:
     return df.get_column(col).cast(pl.Float64).to_numpy(writable=True)
 
 
-def compute_indicators(bars: pl.DataFrame, benchmark: pl.DataFrame | None = None) -> pl.DataFrame:
+def compute_indicators(
+    bars: pl.DataFrame,
+    benchmark: pl.DataFrame | None = None,
+    settings: TechnicalSettings = DEFAULT_SETTINGS,
+) -> pl.DataFrame:
     """Return `bars` (sorted by date) plus one column per entry in INDICATORS.
 
     `benchmark` (optional): frame with `date` and `adj_close` for the market's benchmark ETF.
@@ -66,27 +74,28 @@ def compute_indicators(bars: pl.DataFrame, benchmark: pl.DataFrame | None = None
     o, h, low, c = _np(df, "open"), _np(df, "high"), _np(df, "low"), _np(df, "close")
     v = _np(df, "volume")
 
-    macd, macd_sig, macd_hist = talib.MACD(c, 12, 26, 9)
-    stoch_k, stoch_d = talib.STOCH(h, low, c, 14, 3, MA_SMA, 3, MA_SMA)
-    bb_u, bb_m, bb_l = talib.BBANDS(c, 20, 2.0, 2.0, MA_SMA)
+    st = settings
+    macd, macd_sig, macd_hist = talib.MACD(c, st.macd_fast, st.macd_slow, st.macd_signal)
+    stoch_k, stoch_d = talib.STOCH(h, low, c, st.stoch_period, 3, MA_SMA, 3, MA_SMA)
+    bb_u, bb_m, bb_l = talib.BBANDS(c, st.bb_period, 2.0, 2.0, MA_SMA)
     atr = talib.ATR(h, low, c, 14)
     ema20 = talib.EMA(c, 20)
     del o
 
     cols: dict[str, np.ndarray] = {
         "sma_20": talib.SMA(c, 20),
-        "sma_50": talib.SMA(c, 50),
-        "sma_200": talib.SMA(c, 200),
+        "sma_50": talib.SMA(c, SMA_SHORT),
+        "sma_200": talib.SMA(c, st.sma_long),
         "ema_12": talib.EMA(c, 12),
         "ema_26": talib.EMA(c, 26),
         "macd": macd,
         "macd_signal": macd_sig,
         "macd_hist": macd_hist,
-        "rsi_14": talib.RSI(c, 14),
+        "rsi_14": talib.RSI(c, st.rsi_period),
         "stoch_k": stoch_k,
         "stoch_d": stoch_d,
         "willr_14": talib.WILLR(h, low, c, 14),
-        "roc_20": talib.ROC(c, 20),
+        "roc_20": talib.ROC(c, st.roc_period),
         "cci_20": talib.CCI(h, low, c, 20),
         "adx_14": talib.ADX(h, low, c, 14),
         "plus_di_14": talib.PLUS_DI(h, low, c, 14),
@@ -111,11 +120,14 @@ def compute_indicators(bars: pl.DataFrame, benchmark: pl.DataFrame | None = None
     df = df.with_columns(
         pl.when(band > 0).then((pl.col("close") - pl.col("bb_lower")) / band).alias("bb_pctb"),
         pl.when(pl.col("bb_middle") > 0).then(band / pl.col("bb_middle")).alias("bb_width"),
-        (mfv.rolling_sum(20, min_samples=20) / vol.rolling_sum(20, min_samples=20)).alias("cmf_20"),
+        (
+            mfv.rolling_sum(st.cmf_period, min_samples=st.cmf_period)
+            / vol.rolling_sum(st.cmf_period, min_samples=st.cmf_period)
+        ).alias("cmf_20"),
         # vs the *previous* 20 days' average, so a spike isn't diluted by itself
         (vol / vol.shift(1).rolling_mean(20, min_samples=20)).alias("rel_volume_20"),
-        pl.col("close").rolling_max(252, min_samples=252).alias("high_52w"),
-        pl.col("close").rolling_min(252, min_samples=252).alias("low_52w"),
+        pl.col("close").rolling_max(st.range_window, min_samples=st.range_window).alias("high_52w"),
+        pl.col("close").rolling_min(st.range_window, min_samples=st.range_window).alias("low_52w"),
     )
     rng = pl.col("high_52w") - pl.col("low_52w")
     df = df.with_columns(
@@ -123,11 +135,11 @@ def compute_indicators(bars: pl.DataFrame, benchmark: pl.DataFrame | None = None
     )
 
     price = "adj_close" if "adj_close" in df.columns else "close"
-    own_ret = pl.col(price) / pl.col(price).shift(63) - 1
+    own_ret = pl.col(price) / pl.col(price).shift(st.rs_period) - 1
     if benchmark is not None and not benchmark.is_empty():
         bench = benchmark.select("date", pl.col("adj_close").alias("_bench")).sort("date")
         df = df.join(bench, on="date", how="left").with_columns(pl.col("_bench").forward_fill())
-        bench_ret = pl.col("_bench") / pl.col("_bench").shift(63) - 1
+        bench_ret = pl.col("_bench") / pl.col("_bench").shift(st.rs_period) - 1
         df = df.with_columns(((own_ret - bench_ret) * 100).alias("rs_63")).drop("_bench")
     else:
         df = df.with_columns(pl.lit(None, dtype=pl.Float64).alias("rs_63"))

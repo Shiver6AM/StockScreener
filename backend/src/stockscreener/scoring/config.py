@@ -11,6 +11,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from stockscreener.scoring.catalog import CATEGORIES, GROUP_BY_KEY, GROUPS
+from stockscreener.technicals.settings import TechnicalSettings
 
 SCHEMA_VERSION = 1
 Horizon = Literal["swing", "long_term", "custom"]
@@ -121,6 +122,8 @@ class ModelConfig(_Strict):
     thresholds: Thresholds = Field(default_factory=Thresholds)
     rules: Rules = Field(default_factory=Rules)
     freshness: Freshness = Field(default_factory=Freshness)
+    # indicator settings (R10b): technical signals are recomputed when they aren't the defaults
+    technicals: TechnicalSettings = Field(default_factory=TechnicalSettings)
 
     @model_validator(mode="after")
     def _known_keys(self) -> "ModelConfig":

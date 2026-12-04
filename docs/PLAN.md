@@ -185,7 +185,10 @@ Plan and research in `docs/MODEL_OPTIMIZATION.md`. Pieces need approval one by o
 - [x] R10a deep search over weights: `deep` option on optimizer runs (Optimizer page checkbox),
   fast re-scoring checked against `score()`, sensitivity curves, random + guided search, pair
   heatmaps, plateau + shrink, walk-forward, look-ahead test (ADR 0009) — 2026-12-04
-- [ ] R10b indicator settings in the model, swept (approved with R10, after R10a)
+- [x] R10b indicator settings in the model, swept: `ModelConfig.technicals`, model editor
+  Indicators tab, live recompute for non-default settings, `deep_indicators` option (Optimizer
+  page checkbox, `--deep-indicators`), per-option variant captures, look-ahead tests (ADR
+  0010) — 2026-12-04
 - [ ] R3, R6, R7, R9: not approved yet
 
 ## Working agreements

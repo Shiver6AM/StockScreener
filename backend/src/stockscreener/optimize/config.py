@@ -34,11 +34,16 @@ class OptimizerSpec(BaseModel):
     # R10a: also search thousands of weightings inside technical and fundamental
     # (docs/MODEL_OPTIMIZATION.md §12); `size` sets how many
     deep: bool = False
+    # R10b: also try other indicator settings (RSI length, MACD lengths, ...) in the deep
+    # search; turns the deep search on
+    deep_indicators: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> "OptimizerSpec":
         if self.horizon is not None and self.horizon not in HORIZONS:
             raise ValueError(f"horizon must be one of {HORIZONS}")
+        if self.deep_indicators:
+            self.deep = True
         return self
 
     def main_horizon(self, config: ModelConfig) -> int:

@@ -251,6 +251,9 @@ def optimize_run(
     size: str = typer.Option("full", help="quick or full."),
     research_run: int | None = typer.Option(None, help="Also try this research run's weights."),
     deep: bool = typer.Option(False, help="Also search thousands of weightings (R10a)."),
+    deep_indicators: bool = typer.Option(
+        False, help="Deep search over indicator settings too (R10b; implies --deep)."
+    ),
     out: str | None = typer.Option(None, help="Also write report.md/summary.json here."),
 ) -> None:
     """Run the optimizer now (no queue). Takes hours on the S&P 500."""
@@ -260,7 +263,13 @@ def optimize_run(
     from stockscreener.scoring import service as scoring
 
     spec = OptimizerSpec.model_validate(
-        {"universe": universe, "size": size, "research_run_id": research_run, "deep": deep}
+        {
+            "universe": universe,
+            "size": size,
+            "research_run_id": research_run,
+            "deep": deep,
+            "deep_indicators": deep_indicators,
+        }
     )
 
     async def _run() -> OptimizerRun | None:

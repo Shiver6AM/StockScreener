@@ -62,7 +62,7 @@ def test_later_data_never_changes_design_choices(base: dict[str, Any], seed: int
 # --- the deep search (R10a) ----------------------------------------------------------
 
 
-def _deep_spec() -> OptimizerSpec:
+def _deep_spec(indicators: bool = False) -> OptimizerSpec:
     return OptimizerSpec(
         size="quick",
         design_end=2023,
@@ -71,6 +71,7 @@ def _deep_spec() -> OptimizerSpec:
         sample_step=2,
         horizon=5,
         deep=True,
+        deep_indicators=indicators,
     )
 
 
@@ -88,18 +89,23 @@ def _deep_design_view(res: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@pytest.fixture(scope="module")
-def deep_base() -> dict[str, Any]:
+# with indicators (R10b), the recomputed indicator variants must be causal too
+@pytest.fixture(scope="module", params=[False, True], ids=["weights", "indicators"])
+def deep_base(request: pytest.FixtureRequest) -> dict[str, Any]:
     w = big_world()
-    res = run_offline(context(w, swing_default(), _deep_spec()), w.inputs)
+    res = run_offline(context(w, swing_default(), _deep_spec(request.param)), w.inputs)
+    res["_indicators"] = request.param
     assert "error" not in res and "error" not in res["deep"]
     return res
 
 
 def test_later_data_never_changes_the_deep_search(deep_base: dict[str, Any]) -> None:
     w = perturbed(big_world(), LAST_DESIGN_SESSION, 1)
-    res = run_offline(context(w, swing_default(), _deep_spec()), w.inputs)
+    indicators = deep_base["_indicators"]
+    res = run_offline(context(w, swing_default(), _deep_spec(indicators)), w.inputs)
     assert "error" not in res and "error" not in res["deep"]
+    if indicators:
+        assert any(k["knob"].startswith("ind:") for k in res["deep"]["knobs"])
     assert _deep_design_view(res) == _deep_design_view(deep_base)
     # validation numbers did change
     assert [t["validation_ic"] for t in res["deep"]["top"]] != [

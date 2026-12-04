@@ -34,6 +34,7 @@ from stockscreener.optimize.fast import (
     _groups,
     point_of,
 )
+from stockscreener.optimize.report import changes_order
 from stockscreener.research.config import Splits
 from stockscreener.research.stats import MIN_STOCKS
 from stockscreener.scoring.catalog import GROUP_BY_KEY, catalog_by_type, signals_in_group
@@ -64,9 +65,13 @@ Progress = Callable[[float, str], None]
 class Knob:
     key: str
     label: str
-    kind: str  # split | group | signal | half_life
-    grid: tuple[float, ...]
+    kind: str  # split | group | signal | half_life | indicator
+    grid: tuple[float, ...]  # for indicator settings: option indexes
     base: float
+    labels: tuple[str, ...] | None = None  # indicator settings: each option's value
+
+    def show(self, v: float) -> str:
+        return self.labels[round(v)] if self.labels else f"{v:g}"
 
 
 def knobs(config: ModelConfig, lay: Layout) -> list[Knob]:
@@ -101,6 +106,9 @@ def knobs(config: ModelConfig, lay: Layout) -> list[Knob]:
         if g.kind == "event":
             k = f"hl:{g.key}"
             out.append(Knob(k, f"{gl} half-life (days)", "half_life", lay.half_lives(g.key), p[k]))
+    for ik in lay.indicators:  # R10b
+        grid = tuple(float(i) for i in range(len(ik.options)))
+        out.append(Knob(ik.key, ik.label, "indicator", grid, float(ik.base), ik.labels))
     return out
 
 
@@ -246,7 +254,15 @@ def shrink(p: Point, current: Point, ks: list[Knob]) -> Point:
 
 def _changes(p: Point, base: Point, ks: list[Knob]) -> list[dict[str, Any]]:
     return [
-        {"knob": k.key, "label": k.label, "from": round(base[k.key], 4), "to": round(p[k.key], 4)}
+        {
+            "knob": k.key,
+            "label": k.label,
+            "kind": k.kind,
+            "from": round(base[k.key], 4),
+            "to": round(p[k.key], 4),
+            "from_label": k.show(base[k.key]),
+            "to_label": k.show(p[k.key]),
+        }
         for k in ks
         if abs(p[k.key] - base[k.key]) > 1e-9
     ]
@@ -361,9 +377,12 @@ def run(
                 "kind": kn.kind,
                 "base": kn.base,
                 "values": list(kn.grid),
+                "labels": [kn.show(v) for v in kn.grid],
+                "base_label": kn.show(kn.base),
                 "ic": ic,
                 "range": round(max(ok) - min(ok), 4) if ok else None,
                 "best": kn.grid[ic.index(max(ok))] if ok else None,
+                "best_label": kn.show(kn.grid[ic.index(max(ok))]) if ok else None,
             }
         )
         prog(0.15 * (i + 1) / len(ks), f"Deep search: one knob at a time {i + 1}/{len(ks)}")
@@ -427,10 +446,7 @@ def run(
             "plateau_ic": _r(plateau[s.key(p)]),
             "validation_ic": s.validation(p),
             "changes": len(_changes(p, base, ks)),
-            "biggest": [
-                c["label"]
-                for c in sorted(_changes(p, base, ks), key=lambda c: -abs(c["to"] - c["from"]))[:3]
-            ],
+            "biggest": [c["label"] for c in changes_order(_changes(p, base, ks))[:3]],
         }
         for i, p in enumerate(best)
     ]

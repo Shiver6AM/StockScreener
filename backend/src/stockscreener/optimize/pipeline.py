@@ -155,6 +155,12 @@ def no_trades(data: SimData, win: Windows, probe: StrategyConfig | None = None) 
     if comps:
         p5, p50, p95 = np.percentile(comps, [5, 50, 95])
         msg += f" Their scores: 5% {p5:.1f}, median {p50:.1f}, 95% {p95:.1f}."
+        if p5 == p95 == 50.0:
+            return msg + (
+                " Every score is exactly 50 (neutral): this model's weights leave out every "
+                "signal that has history (often a research suggestion where nothing passed). "
+                "Pick another version, or roll back on the Models page (Versions tab)."
+            )
     if probe is not None:
         res = simulate(data.model, *_sim_args(data), probe, a, b, data.base_currency)
         buys_ordered = sum(1 for o in res.orders if o.side == "buy")

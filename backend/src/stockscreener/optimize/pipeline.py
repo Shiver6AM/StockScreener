@@ -7,12 +7,14 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
+import numpy as np
 import polars as pl
 
+from stockscreener.backtest.config import StrategyConfig
 from stockscreener.backtest.history import PriceSeries, ScoreSeries, SecurityInputs, price_series
 from stockscreener.backtest.service import Membership
-from stockscreener.backtest.simulate import SimSecurity
-from stockscreener.optimize.config import OptimizerSpec
+from stockscreener.backtest.simulate import FxTable, SimSecurity, simulate
+from stockscreener.optimize.config import OptimizerSpec, Rules
 from stockscreener.optimize.panel import Shared, daily_series, sample_rows
 from stockscreener.optimize.rules import Runner, SimData
 from stockscreener.optimize.search import (
@@ -127,25 +129,50 @@ def sim_data(
     return SimData(model, current, bench, ctx.fx_obs, ctx.spec.base_currency)
 
 
-def no_trades(data: SimData, win: Windows) -> str:
-    """Why no rules setting produced a result: what the design years' ratings looked like."""
+def no_trades(data: SimData, win: Windows, probe: StrategyConfig | None = None) -> str:
+    """Why no rules setting produced a result: the design years' ratings and scores, and
+    (with `probe`) what one simulation did with them."""
     a, b = win.design
     n = buys = 0
+    comps: list[float] = []
     for sec in data.model:
         sc = sec.scores
         for k, d in enumerate(sc.dates):
             if a <= d <= b and sec.member(d):
                 n += 1
-                buys += sc.ratings[k] in ("Buy", "Strong Buy")
+                if sc.ratings[k] in ("Buy", "Strong Buy"):
+                    buys += 1
+                    comps.append(float(sc.composite[k]))
     if n == 0:
         return (
             f"No stock had a score on a day it was in the index during the design years "
             f"({a} to {b}). Check that price history and index lists have been downloaded."
         )
-    return (
+    msg = (
         f"No trading-rules setting made any trades on the design years ({a} to {b}): "
         f"{buys} of {n} stock-days were rated Buy or Strong Buy."
     )
+    if comps:
+        p5, p50, p95 = np.percentile(comps, [5, 50, 95])
+        msg += f" Their scores: 5% {p5:.1f}, median {p50:.1f}, 95% {p95:.1f}."
+    if probe is not None:
+        res = simulate(data.model, *_sim_args(data), probe, a, b, data.base_currency)
+        buys_ordered = sum(1 for o in res.orders if o.side == "buy")
+        msg += (
+            f" One simulation (buy at {probe.min_entry_score}, "
+            f"{probe.max_positions} stocks) placed {buys_ordered} buy orders"
+        )
+        msg += (
+            "; unfilled: " + ", ".join(f"{k} {v}" for k, v in res.unfilled.items())
+            if res.unfilled
+            else ""
+        )
+        msg += f"; {len(res.trades)} trades."
+    return msg
+
+
+def _sim_args(data: SimData) -> tuple[Any, FxTable]:
+    return data.benchmarks, data.table()
 
 
 def finish(
@@ -176,7 +203,11 @@ def finish(
             sub(0.0, 0.7),
         )
         if "error" in rs:
-            return {"error": no_trades(data, win), "weights": chosen.weights}
+            probe = Rules(10, 1, None, 63, round(th.buy, 1), round(th.sell, 1))
+            return {
+                "error": no_trades(data, win, probe.strategy(ctx.spec, ctx.horizon)),
+                "weights": chosen.weights,
+            }
         ck = checks_stage(
             runner, ctx.spec, ctx.horizon, win, rs["chosen"], rs["outcomes"], sub(0.7, 1.0)
         )

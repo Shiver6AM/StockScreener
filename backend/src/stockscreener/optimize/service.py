@@ -52,6 +52,9 @@ async def build_context(db: AsyncSession, run: OptimizerRun) -> tuple[Context, l
     secs, membership = await universe(db, ResearchSpec(universe=spec.universe))
     if not secs:
         raise ResearchError("No stocks in that universe yet.")
+    if spec.max_stocks and len(secs) > spec.max_stocks:
+        secs = sorted(secs, key=lambda x: x.id)
+        secs = secs[:: len(secs) // spec.max_stocks][: spec.max_stocks]
     bench = await load_benchmarks(db)
     spans = [date_span(b) for b in bench.values()]
     if not spans:
@@ -150,6 +153,14 @@ async def execute(db: AsyncSession, run_id: int) -> None:
             total = await count_trials(db, run.user_id) + res["trials"]
             run.summary = json_safe(build_summary(res, run.spec, model, total))
             run.report = build_report(res, model, datetime.now(UTC).date(), total)
+            if ctx.spec.max_stocks:
+                run.report = run.report.replace(
+                    "## Headline findings",
+                    f"> **Trial on {len(secs)} stocks**: a check that a full run will work. "
+                    "Too few stocks to judge the model; don't save this suggestion.\n\n"
+                    "## Headline findings",
+                    1,
+                )
             run.suggested_config = res["suggested"].model_dump(mode="json")
             run.strategy = res["strategy"].model_dump(mode="json")
             run.trials = res["trials"]

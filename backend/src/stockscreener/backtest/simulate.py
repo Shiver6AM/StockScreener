@@ -127,6 +127,8 @@ class SimResult:
     base_currency: str
     fx_missing: bool = False
     costs: dict[str, float] = field(default_factory=dict)
+    # buy orders that couldn't be filled, by reason (no_price, no_fx, no_cash)
+    unfilled: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass
@@ -154,6 +156,7 @@ class _State:
     trades: list[Trade] = field(default_factory=list)
     orders: list[Order] = field(default_factory=list)
     fx_missing: bool = False
+    unfilled: dict[str, int] = field(default_factory=dict)
     # what trading cost, in the base currency
     costs: dict[str, float] = field(
         default_factory=lambda: {"commission": 0.0, "slippage": 0.0, "fx_fee": 0.0}
@@ -261,6 +264,8 @@ def simulate(
             budget = min(prev_equity / strategy.max_positions, st.cash)
             r = fx.rate(base_currency, sec.ref.currency, session_close_utc(sec.ref.market, d))
             if i is None or r is None or budget <= strategy.commission * 2 or budget <= 1.0:
+                why = "no_price" if i is None else "no_fx" if r is None else "no_cash"
+                st.unfilled[why] = st.unfilled.get(why, 0) + 1
                 continue
             net = budget - strategy.commission
             st.costs["commission"] += strategy.commission
@@ -435,4 +440,5 @@ def simulate(
         base_currency,
         st.fx_missing,
         {k: round(v, 2) for k, v in st.costs.items()},
+        st.unfilled,
     )

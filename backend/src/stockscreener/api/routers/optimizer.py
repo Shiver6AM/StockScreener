@@ -146,7 +146,8 @@ async def create_run(db: DbSession, user: CurrentUser, body: dict[str, Any]) -> 
             raise _bad(ValueError("That research run wasn't found or hasn't finished."))
     if await count_running(db, user.id) >= MAX_ACTIVE:
         raise _bad(ValueError("An optimizer run is already waiting or running."), 429)
-    default = f"{pw.profile.name} v{version.version} · {UNIVERSES[spec.universe]} · {spec.size}"
+    size = f"trial ({spec.max_stocks} stocks)" if spec.max_stocks else spec.size
+    default = f"{pw.profile.name} v{version.version} · {UNIVERSES[spec.universe]} · {size}"
     run = OptimizerRun(
         user_id=user.id,
         profile_id=pw.profile.id,

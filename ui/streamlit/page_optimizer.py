@@ -91,6 +91,12 @@ def _form() -> None:
             step=50,
             help="More = a firmer answer, but slower.",
         )
+        trial = st.checkbox(
+            "Trial on 40 stocks first (a few minutes)",
+            value=False,
+            help="Checks that a full run will work before you leave one running for hours. "
+            "Too few stocks to judge the model.",
+        )
         name = st.text_input("Name (optional)", max_chars=120)
         go = st.form_submit_button("Start", type="primary")
     if go:
@@ -103,6 +109,7 @@ def _form() -> None:
             "fx_fee_pct": float(fx_fee),
             "random_portfolios": int(random_n),
             "research_run_id": rr["id"] if rr else None,
+            "max_stocks": 40 if trial else None,
         }
         body = {"profile_id": profile["id"], "name": name or None, "spec": spec}
         if call(lambda c: c.create_optimizer(body)):

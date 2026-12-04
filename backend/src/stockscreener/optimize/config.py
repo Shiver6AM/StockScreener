@@ -29,6 +29,8 @@ class OptimizerSpec(BaseModel):
     slippage_bps: float = Field(default=10.0, ge=0, le=500)
     fx_fee_pct: float = Field(default=0.0, ge=0, le=5)
     random_portfolios: int = Field(default=100, ge=0, le=1000)
+    # a trial on a spread of this many stocks (minutes instead of hours); None = all
+    max_stocks: int | None = Field(default=None, ge=10, le=1000)
 
     @model_validator(mode="after")
     def _check(self) -> "OptimizerSpec":

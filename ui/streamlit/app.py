@@ -34,6 +34,17 @@ def login_page() -> None:
         email = st.text_input("Email")
         password = st.text_input("Password", type="password")
         submitted = st.form_submit_button("Log in", type="primary")
+    probe = st.session_state.get("auth_probe")
+    if isinstance(probe, ApiError) and probe.status == 401 and "create-user" in probe.detail:
+        st.warning(probe.detail)
+    elif isinstance(probe, ApiError) and not probe.status:
+        st.warning(f"Can't reach the API right now. {probe.detail}")
+    else:
+        st.caption(
+            "Sign-in is on for this server. To skip it while only you can reach the app, set "
+            "`AUTH_DISABLED=true` in the server's `.env` and redeploy (see the server guide, "
+            '"Turning sign-in off").'
+        )
     if submitted:
         try:
             result = ApiClient().login(email, password)
@@ -140,7 +151,8 @@ def sign_in_is_off() -> bool:
         return True
     try:
         user = ApiClient().me()
-    except ApiError:
+    except ApiError as exc:
+        st.session_state["auth_probe"] = exc
         return False
     st.session_state["user"] = user
     st.session_state["auth_off"] = True

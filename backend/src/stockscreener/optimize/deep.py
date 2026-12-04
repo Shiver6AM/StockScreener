@@ -1,0 +1,456 @@
+"""The deep search over weights (R10a, docs/MODEL_OPTIMIZATION.md §12).
+
+Explore widely, choose carefully:
+
+1. One knob at a time: every knob swept over its grid, the rest at the current model.
+2. Broad search: random points on the grids, then a guided search (one knob at a time,
+   keeping whatever helps) from the best of them.
+3. Pairs: heatmaps for the knobs that moved results most.
+4. Choose: among the best points, the one whose neighbours (each knob one step either way)
+   are good too (a plateau, not a peak), then shrunk halfway toward equal weights.
+5. Walk-forward: how the "pick the best" procedure did on each design year it hadn't seen,
+   against the current model (only the unguided points, so later years can't leak in).
+
+Every point is judged by its composite's IC on the design years (validation IC is reported
+for a few points, never used to choose). The chosen weighting then goes through the
+optimizer's usual rules search and checks, which count every point tried here.
+"""
+
+import math
+import random
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+import polars as pl
+from scipy.stats import rankdata
+
+from stockscreener.optimize.fast import (
+    SEARCH_CATS,
+    Layout,
+    Point,
+    Readings,
+    _groups,
+    point_of,
+)
+from stockscreener.research.config import Splits
+from stockscreener.research.stats import MIN_STOCKS
+from stockscreener.scoring.catalog import GROUP_BY_KEY, catalog_by_type, signals_in_group
+from stockscreener.scoring.config import ModelConfig
+
+W_GRID = (0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
+SPLIT_GRID = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
+SHRINK = 0.5  # halfway toward equal weights
+WF_MIN_YEARS = 4  # design years before the first walk-forward test year
+PAIR_KNOBS = 4  # pairs among this many most influential knobs
+SEED = 7
+
+
+@dataclass(frozen=True)
+class Effort:
+    random: int
+    starts: int
+    sweeps: int
+    top: int
+
+
+EFFORT = {"quick": Effort(400, 2, 1, 8), "full": Effort(2000, 5, 2, 15)}
+
+Progress = Callable[[float, str], None]
+
+
+@dataclass(frozen=True)
+class Knob:
+    key: str
+    label: str
+    kind: str  # split | group | signal | half_life
+    grid: tuple[float, ...]
+    base: float
+
+
+def knobs(config: ModelConfig, lay: Layout) -> list[Knob]:
+    p = point_of(config)
+    out = [
+        Knob(
+            "split",
+            "Technical share (vs fundamental)",
+            "split",
+            tuple(sorted({*SPLIT_GRID, round(p["split"], 4)})),
+            round(p["split"], 4),
+        )
+    ]
+    labels = catalog_by_type()
+    for g in _groups():
+        gl = GROUP_BY_KEY[g.key].label
+        k = f"g:{g.key}"
+        out.append(Knob(k, f"{gl} (group)", "group", tuple(sorted({*W_GRID, p[k]})), p[k]))
+        entries = signals_in_group(g.key)
+        if len(entries) > 1:  # with one signal, its weight changes nothing
+            for e in entries:
+                k = f"s:{e.signal_type}"
+                out.append(
+                    Knob(
+                        k,
+                        f"{labels[e.signal_type].label} ({gl})",
+                        "signal",
+                        tuple(sorted({*W_GRID, p[k]})),
+                        p[k],
+                    )
+                )
+        if g.kind == "event":
+            k = f"hl:{g.key}"
+            out.append(Knob(k, f"{gl} half-life (days)", "half_life", lay.half_lives(g.key), p[k]))
+    return out
+
+
+class IcPanel:
+    """Daily (date x market) rank correlation of any composite with the forward return."""
+
+    def __init__(self, rows: pl.DataFrame, splits: Splits, target: str) -> None:
+        dates = rows.get_column("date").to_list()
+        periods = [splits.period(d) for d in dates]
+        keys = list(zip(dates, rows.get_column("market").to_list(), strict=True))
+        uniq = sorted(set(keys))
+        kid = {k: i for i, k in enumerate(uniq)}
+        sid = {s: i for i, s in enumerate(sorted(set(rows.get_column("security_id").to_list())))}
+        self.r = np.array([kid[k] for k in keys])
+        self.c = np.array([sid[s] for s in rows.get_column("security_id").to_list()])
+        self.shape = (len(uniq), len(sid))
+        self.year = np.array([d.year for d, _ in uniq])
+        per = {}
+        for k, p in zip(keys, periods, strict=True):
+            per[k] = p
+        self.period = np.array([per[k] for k in uniq])
+        y = self._ranked(rows.get_column(target).cast(pl.Float64).to_numpy())
+        self.n = np.sum(~np.isnan(y), axis=1)
+        self.yc = y - np.nanmean(y, axis=1, keepdims=True)
+        self.yss = np.nansum(self.yc**2, axis=1)
+        self.design_years = sorted({int(v) for v in self.year[self.period == "design"]})
+        self.valid_years = sorted({int(v) for v in self.year[self.period == "validation"]})
+
+    def _ranked(self, values: np.ndarray) -> np.ndarray:
+        m = np.full(self.shape, np.nan)
+        m[self.r, self.c] = values
+        out: np.ndarray = rankdata(m, axis=1, nan_policy="omit")
+        return out
+
+    def ics(self, comp: np.ndarray) -> np.ndarray:
+        x = self._ranked(comp)
+        xc = x - np.nanmean(x, axis=1, keepdims=True)
+        den = np.sqrt(np.nansum(xc**2, axis=1) * self.yss)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            ic = np.nansum(xc * self.yc, axis=1) / den
+        ic[(self.n < MIN_STOCKS) | ~np.isfinite(ic)] = np.nan
+        return ic
+
+
+@dataclass
+class Eval:
+    design: float  # mean daily IC on the design years (nan if none)
+    years: dict[int, float]  # mean daily IC per year (design and validation)
+
+
+def _mean(a: np.ndarray) -> float:
+    a = a[~np.isnan(a)]
+    return float(a.mean()) if a.size else math.nan
+
+
+@dataclass
+class Search:
+    readings: Readings  # all pass-1 rows
+    mask: np.ndarray  # the rows the panel uses
+    panel: IcPanel
+    weights: tuple[float, float]
+    cache: dict[tuple[tuple[str, float], ...], Eval] = field(default_factory=dict)
+
+    @staticmethod
+    def key(p: Point) -> tuple[tuple[str, float], ...]:
+        return tuple(sorted((k, round(v, 4)) for k, v in p.items()))
+
+    def ics(self, p: Point) -> np.ndarray:
+        return self.panel.ics(self.readings.composite(p, self.weights)[self.mask])
+
+    def __call__(self, p: Point) -> Eval:
+        k = self.key(p)
+        hit = self.cache.get(k)
+        if hit is not None:
+            return hit
+        ic = self.ics(p)
+        design = _mean(ic[self.panel.period == "design"])
+        years = {
+            y: _mean(ic[(self.panel.year == y) & (self.panel.period != "gap")])
+            for y in self.panel.design_years + self.panel.valid_years
+        }
+        ev = Eval(design, years)
+        self.cache[k] = ev
+        return ev
+
+    def design(self, p: Point) -> float:
+        d = self(p).design
+        return d if not math.isnan(d) else -1.0
+
+    def validation(self, p: Point) -> float | None:
+        ic = self.ics(p)
+        v = _mean(ic[self.panel.period == "validation"])
+        return None if math.isnan(v) else round(v, 4)
+
+
+def _r(v: float | None, nd: int = 4) -> float | None:
+    return None if v is None or math.isnan(v) else round(v, nd)
+
+
+def _with(p: Point, k: str, v: float) -> Point:
+    q = dict(p)
+    q[k] = v
+    return q
+
+
+def _neighbours(p: Point, ks: list[Knob]) -> list[Point]:
+    out = []
+    for kn in ks:
+        g = kn.grid
+        cur = min(range(len(g)), key=lambda i: abs(g[i] - p[kn.key]))
+        for j in (cur - 1, cur + 1):
+            if 0 <= j < len(g):
+                out.append(_with(p, kn.key, g[j]))
+    return out
+
+
+def shrink(p: Point, current: Point, ks: list[Knob]) -> Point:
+    """Halfway toward equal weights inside each group and each category (weights switched
+    off stay off); the split halfway back toward the current model's."""
+    q = dict(p)
+    keyset = {k.key for k in ks}
+    levels: list[list[str]] = []
+    for cat in SEARCH_CATS:
+        levels.append([f"g:{g.key}" for g in _groups() if g.category == cat])
+    for g in _groups():
+        levels.append(
+            [
+                f"s:{e.signal_type}"
+                for e in signals_in_group(g.key)
+                if f"s:{e.signal_type}" in keyset
+            ]
+        )
+    for level in levels:
+        on = [k for k in level if q.get(k, 0) > 0]
+        if len(on) < 2:
+            continue
+        mean = sum(q[k] for k in on) / len(on)
+        for k in on:
+            q[k] = round((1 - SHRINK) * q[k] + SHRINK * mean, 4)
+    q["split"] = round((1 - SHRINK) * p["split"] + SHRINK * current["split"], 4)
+    return q
+
+
+def _changes(p: Point, base: Point, ks: list[Knob]) -> list[dict[str, Any]]:
+    return [
+        {"knob": k.key, "label": k.label, "from": round(base[k.key], 4), "to": round(p[k.key], 4)}
+        for k in ks
+        if abs(p[k.key] - base[k.key]) > 1e-9
+    ]
+
+
+def walk_forward(points: list[Point], s: Search, current: Point) -> dict[str, Any] | None:
+    """For each design year after the first few: the point with the best mean IC over the
+    earlier design years, and its IC in that year, against the current model's."""
+    yrs = s.panel.design_years
+    if len(yrs) <= WF_MIN_YEARS or not points:
+        return None
+    evals = [s(p) for p in points]
+    cur = s(current)
+    rows = []
+    for i in range(WF_MIN_YEARS, len(yrs)):
+        y, before = yrs[i], yrs[:i]
+
+        def train(e: Eval, before: list[int] = before) -> float:
+            v = [e.years[b] for b in before if not math.isnan(e.years.get(b, math.nan))]
+            return sum(v) / len(v) if v else -1.0
+
+        best = max(evals, key=train)
+        a, b = best.years.get(y, math.nan), cur.years.get(y, math.nan)
+        if not (math.isnan(a) or math.isnan(b)):
+            rows.append({"year": y, "search_ic": round(a, 4), "current_ic": round(b, 4)})
+    if not rows:
+        return None
+    d = np.array([r["search_ic"] - r["current_ic"] for r in rows])
+    t = (
+        float(d.mean() / (d.std(ddof=1) / math.sqrt(d.size)))
+        if d.size > 1 and d.std() > 0
+        else None
+    )
+    return {
+        "years": rows,
+        "mean_diff": round(float(d.mean()), 4),
+        "t": _r(t, 2),
+        "better_years": int((d > 0).sum()),
+        "points": len(points),
+    }
+
+
+MAX_OFF_SHARE = 0.005  # fast composites allowed to differ from score()'s (float rounding)
+
+
+def agreement(
+    rows: pl.DataFrame, readings: Readings, current: ModelConfig, col: str
+) -> dict[str, Any]:
+    """How closely the fast re-scoring matches score() for the current model (news left
+    out), on every pass-1 row."""
+    w = (current.category_weight("technical"), current.category_weight("fundamental"))
+    fast = readings.composite(point_of(current), w)
+    real = rows.get_column(col).cast(pl.Float64).to_numpy()
+    d = np.abs(fast - real)
+    off = float((d > 0.11).mean()) if d.size else 0.0
+    return {
+        "rows": int(d.size),
+        "max_diff": round(float(d.max()), 2) if d.size else 0.0,
+        "share_off": round(off, 5),
+        "ok": off <= MAX_OFF_SHARE,
+    }
+
+
+def run(
+    rows: pl.DataFrame,
+    readings: Readings,
+    current: ModelConfig,
+    splits: Splits,
+    target: str,
+    size: str,
+    progress: Progress | None = None,
+) -> dict[str, Any]:
+    """rows: pass 1's sample rows with the captured readings (fast.capture) and `target`."""
+    eff = EFFORT.get(size, EFFORT["full"])
+
+    def prog(frac: float, stage: str) -> None:
+        if progress:
+            progress(frac, stage)
+
+    dates = rows.get_column("date").unique().to_list()
+    keep = [d for d in dates if splits.period(d) in ("design", "validation")]
+    mask = (
+        rows.get_column("in_universe").fill_null(False).to_numpy()
+        & rows.get_column(target).is_not_null().to_numpy()
+        & rows.get_column("date").is_in(keep).to_numpy()
+    )
+    df = rows.filter(pl.Series(mask))
+    design_days = [d for d in keep if splits.period(d) == "design"]
+    if df.is_empty() or not df.get_column("date").is_in(design_days).any():
+        return {"error": "No design-year rows to search on."}
+    weights = (current.category_weight("technical"), current.category_weight("fundamental"))
+    if sum(weights) <= 0:
+        return {"error": "The model gives technicals and fundamentals no weight."}
+    s = Search(readings, mask, IcPanel(df, splits, target), weights)
+    ks = knobs(current, readings.lay)
+    base = point_of(current)
+    base = {k: round(v, 4) for k, v in base.items()}
+    rnd = random.Random(SEED)  # noqa: S311  (reproducible sampling, not security)
+
+    # 1. one knob at a time
+    sens: list[dict[str, Any]] = []
+    unguided: list[Point] = [base]
+    for i, kn in enumerate(ks):
+        pts = [_with(base, kn.key, v) for v in kn.grid]
+        unguided += pts
+        ic = [_r(s(p).design) for p in pts]
+        ok = [v for v in ic if v is not None]
+        sens.append(
+            {
+                "knob": kn.key,
+                "label": kn.label,
+                "kind": kn.kind,
+                "base": kn.base,
+                "values": list(kn.grid),
+                "ic": ic,
+                "range": round(max(ok) - min(ok), 4) if ok else None,
+                "best": kn.grid[ic.index(max(ok))] if ok else None,
+            }
+        )
+        prog(0.15 * (i + 1) / len(ks), f"Deep search: one knob at a time {i + 1}/{len(ks)}")
+
+    # 2. broad search: random points, then guided from the best
+    for i in range(eff.random):
+        p = {kn.key: rnd.choice(kn.grid) for kn in ks}
+        unguided.append(p)
+        s(p)
+        if i % 50 == 0:
+            prog(0.15 + 0.3 * i / eff.random, f"Deep search: random points {i}/{eff.random}")
+    starts = sorted(unguided, key=s.design, reverse=True)[: eff.starts]
+    for si, p in enumerate(starts):
+        cur = dict(p)
+        for _ in range(eff.sweeps):
+            for kn in ks:
+                cur = max((_with(cur, kn.key, v) for v in kn.grid), key=s.design)
+        prog(0.45 + 0.3 * (si + 1) / len(starts), f"Deep search: guided {si + 1}/{len(starts)}")
+
+    # 3. pairs among the most influential knobs
+    ranked: list[dict[str, Any]] = sorted(
+        (x for x in sens if x["range"]), key=lambda x: -float(x["range"])
+    )[:PAIR_KNOBS]
+    by_key = {k.key: k for k in ks}
+    pairs = []
+    for a in range(len(ranked)):
+        for b in range(a + 1, len(ranked)):
+            ka, kb = by_key[str(ranked[a]["knob"])], by_key[str(ranked[b]["knob"])]
+            z = [
+                [_r(s(_with(_with(base, ka.key, va), kb.key, vb)).design) for va in ka.grid]
+                for vb in kb.grid
+            ]
+            pairs.append(
+                {
+                    "x": ka.label,
+                    "y": kb.label,
+                    "x_values": list(ka.grid),
+                    "y_values": list(kb.grid),
+                    "ic": z,
+                }
+            )
+    prog(0.8, "Deep search: pairs")
+
+    # 4. choose: plateau among the best, then shrink
+    seen = {s.key(p): p for p in [*unguided, *[dict(k) for k in s.cache]]}
+    best = sorted(seen.values(), key=s.design, reverse=True)[: eff.top]
+    plateau: dict[tuple[tuple[str, float], ...], float] = {}
+    for i, p in enumerate(best):
+        vals = [s.design(q) for q in [p, *_neighbours(p, ks)]]
+        plateau[s.key(p)] = sum(vals) / len(vals)
+        prog(0.8 + 0.15 * (i + 1) / len(best), f"Deep search: plateau {i + 1}/{len(best)}")
+    peak = max(best, key=lambda p: plateau[s.key(p)])
+    chosen = shrink(peak, base, ks)
+    wf = walk_forward(unguided, s, base)
+    prog(1.0, "Deep search: done")
+
+    top = [
+        {
+            "rank": i + 1,
+            "design_ic": _r(s(p).design),
+            "plateau_ic": _r(plateau[s.key(p)]),
+            "validation_ic": s.validation(p),
+            "changes": len(_changes(p, base, ks)),
+            "biggest": [
+                c["label"]
+                for c in sorted(_changes(p, base, ks), key=lambda c: -abs(c["to"] - c["from"]))[:3]
+            ],
+        }
+        for i, p in enumerate(best)
+    ]
+    return {
+        "knobs": sorted(sens, key=lambda x: -(x["range"] or 0)),
+        "pairs": pairs,
+        "top": top,
+        "current": {"design_ic": _r(s(base).design), "validation_ic": s.validation(base)},
+        "peak": {
+            "design_ic": _r(s(peak).design),
+            "plateau_ic": _r(plateau[s.key(peak)]),
+            "validation_ic": s.validation(peak),
+        },
+        "chosen": {
+            "design_ic": _r(s(chosen).design),
+            "validation_ic": s.validation(chosen),
+            "changes": _changes(chosen, base, ks),
+        },
+        "walk_forward": wf,
+        "evaluated": len(s.cache),
+        "knob_count": len(ks),
+        "point": chosen,
+    }

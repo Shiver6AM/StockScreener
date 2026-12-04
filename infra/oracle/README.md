@@ -285,6 +285,10 @@ docker compose -f infra/docker-compose.yml --env-file .env exec worker \
   stockscreener optimize run --user-id 1 --profile-id 1 --size quick
 ```
 
+Tick **Deep search of the weights** (or add `--deep`) to also search thousands of weightings
+inside technical and fundamental. It adds roughly 10-30 minutes to a quick run and 30-90
+minutes to a full one, and about 1-2 GB of memory in the worker while it searches.
+
 ### Analysing a dataset on a Windows PC (optional)
 
 Only the analysis runs locally; the dataset is built on the server. About 3 GB of RAM for the

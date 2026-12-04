@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from stockscreener.optimize.config import OptimizerSpec
 from stockscreener.optimize.pipeline import run_offline
 from stockscreener.scoring.config import swing_default
 from tests.backtest_helpers import perturbed
@@ -56,3 +57,51 @@ def test_later_data_never_changes_design_choices(base: dict[str, Any], seed: int
     assert _design_view(res) == _design_view(base)
     # the validation years did see the change (otherwise this test proves nothing)
     assert res["checks"].get("validation") != base["checks"].get("validation")
+
+
+# --- the deep search (R10a) ----------------------------------------------------------
+
+
+def _deep_spec() -> OptimizerSpec:
+    return OptimizerSpec(
+        size="quick",
+        design_end=2023,
+        validation_end=2024,
+        random_portfolios=5,
+        sample_step=2,
+        horizon=5,
+        deep=True,
+    )
+
+
+def _deep_design_view(res: dict[str, Any]) -> dict[str, Any]:
+    d = res["deep"]
+    return {
+        **_design_view(res),
+        "knobs": d["knobs"],
+        "pairs": d["pairs"],
+        "top": [{k: v for k, v in t.items() if k != "validation_ic"} for t in d["top"]],
+        "current": d["current"]["design_ic"],
+        "peak": [d["peak"]["design_ic"], d["peak"]["plateau_ic"]],
+        "chosen": [d["chosen"]["design_ic"], d["chosen"]["changes"]],
+        "evaluated": d["evaluated"],
+    }
+
+
+@pytest.fixture(scope="module")
+def deep_base() -> dict[str, Any]:
+    w = big_world()
+    res = run_offline(context(w, swing_default(), _deep_spec()), w.inputs)
+    assert "error" not in res and "error" not in res["deep"]
+    return res
+
+
+def test_later_data_never_changes_the_deep_search(deep_base: dict[str, Any]) -> None:
+    w = perturbed(big_world(), LAST_DESIGN_SESSION, 1)
+    res = run_offline(context(w, swing_default(), _deep_spec()), w.inputs)
+    assert "error" not in res and "error" not in res["deep"]
+    assert _deep_design_view(res) == _deep_design_view(deep_base)
+    # validation numbers did change
+    assert [t["validation_ic"] for t in res["deep"]["top"]] != [
+        t["validation_ic"] for t in deep_base["deep"]["top"]
+    ]

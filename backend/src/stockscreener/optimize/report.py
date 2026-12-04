@@ -69,11 +69,87 @@ def build_summary(
         "suggested_thresholds": res["suggested"].thresholds.model_dump(),
         "strategy": res["strategy"].model_dump(),
     }
+    if res.get("deep"):
+        out["deep"] = {**res["deep"], "knobs": res["deep"].get("knobs", [])[:DEEP_KNOBS]}
     plain: dict[str, Any] = json.loads(json.dumps(json_safe(out), default=str))
     if size(plain) > MAX_SUMMARY_BYTES:
         plain["rules"]["top"] = plain["rules"]["top"][:5]
         plain["checks"].pop("leave_year_out", None)
+    deep = plain.get("deep") or {}
+    while size(plain) > MAX_SUMMARY_BYTES and (
+        deep.get("pairs") or len(deep.get("knobs", [])) > 10
+    ):
+        if len(deep.get("knobs", [])) > 20:
+            deep["knobs"] = deep["knobs"][:20]
+        elif deep.get("pairs"):
+            deep["pairs"] = deep["pairs"][:-1]
+        else:
+            deep["knobs"] = deep["knobs"][:10]
     return plain
+
+
+DEEP_KNOBS = 40  # knobs kept in summary.json (most influential first)
+
+
+def deep_lines(deep: dict[str, Any] | None) -> list[str]:
+    """The deep search's section of report.md (R10a)."""
+    if not deep:
+        return []
+    lines = ["", "## Deep search over weights", ""]
+    if "error" in deep:
+        return [*lines, f"Not run: {deep['error']}", ""]
+    cur, ch, peak = deep["current"], deep["chosen"], deep["peak"]
+    ck = deep.get("check") or {}
+    lines += [
+        f"Tried **{deep['evaluated']}** weightings over **{deep['knob_count']}** knobs "
+        "(technical share, group and signal weights, event half-lives), judged by IC on the "
+        "design years. All of them count as trials in the checks above.",
+        "",
+        f"- Current model: design IC {_f(cur['design_ic'], 4)}, validation IC "
+        f"{_f(cur['validation_ic'], 4)}.",
+        f"- Best plateau found: design IC {_f(peak['design_ic'], 4)} (its neighbours average "
+        f"{_f(peak['plateau_ic'], 4)}), validation IC {_f(peak['validation_ic'], 4)}.",
+        f"- **Chosen** (that point, shrunk halfway toward equal weights): design IC "
+        f"{_f(ch['design_ic'], 4)}, validation IC {_f(ch['validation_ic'], 4)}. It competes "
+        'with the other weightings below as "Deep search".',
+    ]
+    wf = deep.get("walk_forward")
+    if wf:
+        lines.append(
+            f"- **Walk-forward**: picking the best weighting from earlier years only beat the "
+            f"current model in {wf['better_years']} of {len(wf['years'])} later design years "
+            f"(average IC difference {_f(wf['mean_diff'], 4)}, t {_f(wf['t'], 1)}). This is "
+            "the honest estimate of what the search adds."
+        )
+    else:
+        lines.append("- Walk-forward: too few design years to test the search year by year.")
+    lines.append(
+        f"- Fast re-scoring matched the scoring engine on {ck.get('rows', 0)} stock-days "
+        f"({_f((ck.get('share_off') or 0) * 100, 2)}% differed by more than 0.1 point)."
+    )
+    lines += [
+        "",
+        "### The knobs that mattered most (one at a time, the rest as the current model)",
+        "",
+        "| Knob | Current | Best value | IC range |",
+        "|---|---|---|---|",
+    ]
+    for k in deep["knobs"][:15]:
+        lines.append(f"| {k['label']} | {k['base']:g} | {_f(k['best'])} | {_f(k['range'], 4)} |")
+    if ch["changes"]:
+        lines += [
+            "",
+            "### Changes in the chosen weighting",
+            "",
+            "| Knob | From | To |",
+            "|---|---|---|",
+        ]
+        big = sorted(ch["changes"], key=lambda c: -abs(c["to"] - c["from"]))
+        for c in big[:25]:
+            lines.append(f"| {c['label']} | {c['from']:g} | {c['to']:g} |")
+        if len(big) > 25:
+            lines.append(f"| … and {len(big) - 25} more | | |")
+    return [*lines, ""]
 
 
 def _f(v: Any, nd: int = 2) -> str:
@@ -169,6 +245,7 @@ def build_report(res: dict[str, Any], model: str, created: date, trials_total: i
         "Not checked here: the TSX confirmation (run it again with the TSX 60) and the final "
         "holdout (look once, at the very end).",
         "",
+        *deep_lines(res.get("deep")),
         "## Weightings tried (IC on the design years)",
         "",
         "| Candidate | Design IC | t | Validation IC | vs current |",

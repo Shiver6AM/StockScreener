@@ -313,7 +313,7 @@ research aid rather than a trading signal.
 | R0 | ✅ *Built 2026-12-02.* **Fixes to the shipped Backtest Lab** (§11): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
 | R7 | **Survivorship fix** (§4b): removed index members, delisted prices, coverage per year | Required before trusting pre-2016 years | Medium |
 | R8 | ✅ *Built 2026-12-03 (research kit).* **Machine-learning model in the research kit** (§10): gradient boosting on the research dataset, refit year by year, compared with the simple models | Shows how much a nonlinear model adds and which signal combinations matter | Medium |
-| R10 | *Proposed 2026-12-04, not approved.* **Deep search** (§12): one-knob-at-a-time sensitivity and a broad search over technical group/signal weights, the technical/fundamental split and half-lives (R10a), then indicator settings moved into the model and swept (R10b), all judged by the same design-years-only checks | Shows how each knob changes results and finds the best balance inside technical, without fooling ourselves | Large |
+| R10 | *Approved 2026-12-04. R10a built 2026-12-04; R10b next.* **Deep search** (§12): one-knob-at-a-time sensitivity and a broad search over technical group/signal weights, the technical/fundamental split and half-lives (R10a), then indicator settings moved into the model and swept (R10b), all judged by the same design-years-only checks | Shows how each knob changes results and finds the best balance inside technical, without fooling ourselves | Large |
 | R9 | *Optional, needs LLM opt-in*: score headlines with Claude alongside FinBERT, on forward data only, within the spend cap | Tests whether a stronger language model reads news better | Small |
 
 Every piece extends the look-ahead test suite, as for the backtester.
@@ -415,7 +415,8 @@ Code in `backend/src/stockscreener/research/`; ADR `docs/decisions/0007-research
 - **Outputs** (`report.py`): `report.md` and `summary.json` (shrinks itself below 30 KB),
   plus `suggested_model.json`. The trial count (finished backtests + research runs) is in
   both.
-- **Not built yet:** the holdout lock (R6), the survivorship fix (R7), new signals (R3).
+- **Not built yet:** the holdout lock (R6), the survivorship fix (R7), new signals (R3),
+  indicator-setting search (R10b).
 
 ### 10b. The optimizer (R5), as built (2026-12-03)
 
@@ -521,9 +522,10 @@ chosen rules and cutoffs to stay identical.
   lightweight pre-registration, kept in the trial ledger). It's the cheapest protection
   against fooling yourself.
 
-## 12. Proposal: deep search over weights and indicator settings (R10, not approved)
+## 12. Deep search over weights and indicator settings (R10)
 
-*Written 2026-12-04 at the owner's request. Nothing here is built until the owner approves it.*
+*Written 2026-12-04 at the owner's request and approved the same day. R10a is built (see
+"R10a as built" below and ADR 0009); R10b is next.*
 
 **Why.** R5 tries only a few choices: five technical/fundamental splits, each group switched
 off one at a time, an optional research suggestion, and a grid of trading rules. It never
@@ -559,6 +561,28 @@ unchanged `score()`.
 4. **Choose.** Prefer a broad plateau (good across neighbouring values) over a single peak,
    pull the weights partway back toward equal (as in §5 step 3), then run R5's rules stage
    and checks on the result.
+
+### R10a as built (2026-12-04)
+
+Tick **Deep search of the weights** on the Optimizer page (`"deep": true` in the run's spec;
+`size` sets the effort: 400 random points and 2 guided starts for quick, 2,000 and 5 for
+full). Code: `optimize/fast.py` (captured readings and the fast composite), `optimize/deep.py`
+(knobs, sensitivity, search, plateau + shrink, walk-forward), wired in
+`optimize/pipeline.run_deep`. Differences from the plan above:
+
+- The fast re-scoring is used only to *judge* weightings by IC. It is checked against
+  `score()` on every run, and the chosen weighting is scored with `score()` before any
+  simulation.
+- Half-lives are tried at ½×, 1×, 2× and 4× each event group's current half-life.
+- Weights in a group with a single signal aren't knobs (they change nothing).
+- Walk-forward uses only the unguided points (one-knob sweeps and random points); the guided
+  points were steered by the whole design period.
+- The result competes with R5's other weightings as "Deep search" and must still beat the
+  current model by R5's IC rule before the rules search uses it.
+
+Results: the Optimizer page's **Deep search** tab (sensitivity bars and per-knob charts, pair
+heatmaps, the chosen changes, best points), a "Deep search over weights" section in
+`report.md`, and `deep` in `summary.json`.
 
 ### R10b. Indicator settings (needs the technicals code reworked first)
 

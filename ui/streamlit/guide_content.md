@@ -622,6 +622,25 @@ portfolios, a bootstrap and leave-one-year-out. The final holdout years stay uns
   then backtest it with the recommended rules. The page can start that backtest for you.
 - Download `report.md` and `summary.json` and upload them to Claude for a second opinion.
 
+### Deep search of the weights
+Tick **Deep search of the weights** to also try thousands of weightings inside technical and
+fundamental: every group's weight, every signal's weight inside its group, technical's share
+against fundamental, and how fast old chart, candle, insider and earnings events fade. It:
+- Moves **one knob at a time** (the rest as your current model) and charts what each one does.
+- Tries **random combinations**, then improves the best of them one knob at a time.
+- Shows **pairs** of the most influential knobs as heatmaps.
+- Picks a weighting from a **plateau** (its neighbours do well too), then pulls the weights
+  **halfway back toward equal**, which usually holds up better on new data.
+- Runs a **walk-forward** test: for each later design year, it picks the best weighting from
+  the years before and checks it on that year. That's the honest estimate of what the search
+  adds.
+
+The chosen weighting then joins the other weightings ("Deep search") and goes through the
+same rules search and checks. Every weighting tried counts as a trial, so the deflated Sharpe
+gets stricter. Expect it to fail checks more often: that's the price of a big search, and the
+point of the checks. News isn't searched (it has no history). The indicator settings
+themselves (RSI length and so on) aren't searched yet.
+
 ### Watch out for
 - Every setting tried is another look at the same history. The report counts these tries, and
   the deflated Sharpe allows for them.
@@ -978,6 +997,13 @@ no better than a coin flip.
 Each setting is scored by the average of itself and its neighbours (one step up or down on
 one setting). The winner is the middle of a broad good area rather than a lone peak. A lone
 peak usually comes from luck in a few trades.
+
+<!-- term: deep_search | title: Deep search and sensitivity | group: Research | covers: optimizer:deep_search, optimizer:sensitivity, optimizer:walk_forward -->
+A *sensitivity* chart moves one setting through its values while everything else stays as it
+is, and shows the IC at each value. A smooth slope or a flat top is an effect you can rely on.
+One tall bar among short ones is probably luck. *Walk-forward* repeats the search's choice
+year by year, using only the years before, and scores it on the year after: it estimates what
+the search would really have added.
 
 <!-- term: random_portfolios | title: Random portfolios and bootstrap | group: Research | covers: optimizer:random, optimizer:bootstrap, optimizer:leave_year_out -->
 *Random portfolios* use the same stocks and the same rules, but deal the scores out at random

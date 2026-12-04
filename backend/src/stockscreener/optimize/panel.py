@@ -28,12 +28,14 @@ from stockscreener.backtest.history import (
 from stockscreener.backtest.service import Membership, load_inputs
 from stockscreener.db.models import Security
 from stockscreener.markets import session_close_utc, sessions
+from stockscreener.optimize.fast import Layout, capture
 from stockscreener.research.dataset import forward_returns, fwd_col, in_membership
 from stockscreener.scoring.config import ModelConfig
 from stockscreener.scoring.engine import score
 from stockscreener.scoring.pit import FxObs
 
 BATCH = 25
+CHECK_COL = "c:_fast_check"
 
 
 @dataclass
@@ -47,6 +49,10 @@ class Shared:
     horizon: int
     configs: dict[str, ModelConfig]  # pass 1: candidates; pass 2: "model" and "current"
     base: ModelConfig  # sets how far back the history is rebuilt
+    # deep search (R10a): capture every reading, and score `check` with score() to verify
+    # the fast re-scoring against it
+    capture: Layout | None = None
+    check: ModelConfig | None = None
 
 
 def sample_rows(inp: SecurityInputs, membership: Membership, s: Shared) -> pl.DataFrame | None:
@@ -75,8 +81,15 @@ def sample_rows(inp: SecurityInputs, membership: Membership, s: Shared) -> pl.Da
         }
         for key, cfg in s.configs.items():
             row[f"c:{key}"] = score(ref, as_of, view, cfg).composite
+        if s.capture is not None and s.check is not None:
+            row.update(capture(view, s.base, s.capture))
+            row[CHECK_COL] = score(ref, as_of, view, s.check).composite
         rows.append(row)
-    return pl.from_dicts(rows, infer_schema_length=None) if rows else None
+    if not rows:
+        return None
+    df = pl.from_dicts(rows, infer_schema_length=None)
+    readings = [c for c in df.columns if c.startswith(("r:", "e:"))]
+    return df.with_columns(pl.col(readings).cast(pl.Float32)) if readings else df
 
 
 def _slim(series: ScoreSeries) -> ScoreSeries:

@@ -4,7 +4,7 @@ a suggested model version and recommended backtest rules."""
 import json
 from typing import Any
 
-from charts import build_heatmap
+from charts import build_heatmap, build_ic_heatmap, build_knob_ranges, build_sensitivity
 from common import call, profile_picker
 from guide import guide_button
 
@@ -97,6 +97,12 @@ def _form() -> None:
             help="Checks that a full run will work before you leave one running for hours. "
             "Too few stocks to judge the model.",
         )
+        deep = st.checkbox(
+            "Deep search of the weights",
+            value=False,
+            help=opts.get("deep")
+            or "Also tries thousands of weightings inside technical and fundamental.",
+        )
         name = st.text_input("Name (optional)", max_chars=120)
         go = st.form_submit_button("Start", type="primary")
     if go:
@@ -110,6 +116,7 @@ def _form() -> None:
             "random_portfolios": int(random_n),
             "research_run_id": rr["id"] if rr else None,
             "max_stocks": 40 if trial else None,
+            "deep": bool(deep),
         }
         body = {"profile_id": profile["id"], "name": name or None, "spec": spec}
         if call(lambda c: c.create_optimizer(body)):
@@ -129,16 +136,22 @@ def _show(run_id: int) -> None:
     summary: dict[str, Any] = run["summary"] or {}
     _downloads(run, summary)
     _headline(run, summary)
-    tabs = st.tabs(["Checks", "Rules", "Weightings", "Report", "Save & backtest"])
-    with tabs[0]:
+    names = ["Checks", "Rules", "Weightings", "Report", "Save & backtest"]
+    if summary.get("deep"):
+        names.insert(3, "Deep search")
+    tabs = dict(zip(names, st.tabs(names), strict=True))
+    with tabs["Checks"]:
         _checks(summary)
-    with tabs[1]:
+    with tabs["Rules"]:
         _rules(summary)
-    with tabs[2]:
+    with tabs["Weightings"]:
         _weights(summary)
-    with tabs[3]:
+    if "Deep search" in tabs:
+        with tabs["Deep search"]:
+            _deep(summary["deep"])
+    with tabs["Report"]:
         st.markdown(run["report"] or "")
-    with tabs[4]:
+    with tabs["Save & backtest"]:
         _save(run, summary)
     _delete(run)
 
@@ -283,6 +296,81 @@ def _weights(summary: dict[str, Any]) -> None:
             }
         )
     st.dataframe(rows, hide_index=True, width="stretch")
+
+
+def _deep(deep: dict[str, Any]) -> None:
+    if "error" in deep:
+        st.warning(f"The deep search didn't run: {deep['error']}")
+        return
+    cur, ch = deep.get("current") or {}, deep.get("chosen") or {}
+    st.caption(
+        f"Tried {deep.get('evaluated', 0)} weightings over {deep.get('knob_count', 0)} knobs, "
+        "judged by IC on the design years (how well the scores ranked stocks by their next "
+        "return). Validation IC is shown, never used to choose."
+    )
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Current: design IC", cur.get("design_ic"))
+    c2.metric(
+        "Chosen: design IC",
+        ch.get("design_ic"),
+        delta=None
+        if ch.get("design_ic") is None or cur.get("design_ic") is None
+        else round(ch["design_ic"] - cur["design_ic"], 4),
+    )
+    c3.metric(
+        "Chosen: validation IC",
+        ch.get("validation_ic"),
+        delta=None
+        if ch.get("validation_ic") is None or cur.get("validation_ic") is None
+        else round(ch["validation_ic"] - cur["validation_ic"], 4),
+        help=f"Current model: {cur.get('validation_ic')}",
+    )
+    wf = deep.get("walk_forward")
+    if wf:
+        st.info(
+            f"**Walk-forward:** picking the best weighting from earlier years only beat the "
+            f"current model in {wf['better_years']} of {len(wf['years'])} later design years "
+            f"(average IC difference {wf['mean_diff']}, t {wf['t']}). This is the honest "
+            "estimate of what the search adds."
+        )
+    knobs = deep.get("knobs") or []
+    if knobs:
+        st.write("**What each knob does on its own** (the rest as the current model):")
+        st.plotly_chart(build_knob_ranges(knobs), width="stretch", key="op_deep_ranges")
+        pick = st.selectbox(
+            "Look at one knob", knobs, format_func=lambda k: k["label"], key="op_deep_knob"
+        )
+        if pick:
+            st.plotly_chart(
+                build_sensitivity(pick, cur.get("design_ic")),
+                width="stretch",
+                key="op_deep_knob_chart",
+            )
+            st.caption(
+                "A smooth slope or a flat top is a real effect you can rely on; a single tall "
+                "bar among short ones is probably luck."
+            )
+    pairs = deep.get("pairs") or []
+    if pairs:
+        st.write("**Pairs of the most influential knobs** (design IC):")
+        for i, p in enumerate(pairs):
+            st.plotly_chart(build_ic_heatmap(p), width="stretch", key=f"op_deep_pair_{i}")
+    changes = ch.get("changes") or []
+    if changes:
+        st.write(
+            "**Changes in the chosen weighting** (the best plateau, shrunk halfway toward "
+            'equal weights). It competes as "Deep search" in the Weightings tab.'
+        )
+        rows = sorted(changes, key=lambda c: -abs(c["to"] - c["from"]))
+        st.dataframe(
+            [{"Knob": c["label"], "From": c["from"], "To": c["to"]} for c in rows],
+            hide_index=True,
+            width="stretch",
+        )
+    top = deep.get("top") or []
+    if top:
+        st.write("**Best weightings found** (plateau = average with its neighbours):")
+        st.dataframe(top, hide_index=True, width="stretch")
 
 
 def _save(run: dict[str, Any], summary: dict[str, Any]) -> None:

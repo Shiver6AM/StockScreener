@@ -14,8 +14,10 @@ from stockscreener.backtest.config import StrategyConfig
 from stockscreener.backtest.history import PriceSeries, ScoreSeries, SecurityInputs, price_series
 from stockscreener.backtest.service import Membership
 from stockscreener.backtest.simulate import FxTable, SimSecurity, simulate
+from stockscreener.optimize import deep as deep_search
 from stockscreener.optimize.config import OptimizerSpec, Rules
-from stockscreener.optimize.panel import Shared, daily_series, sample_rows
+from stockscreener.optimize.fast import Readings, config_of, layout
+from stockscreener.optimize.panel import CHECK_COL, Shared, daily_series, sample_rows
 from stockscreener.optimize.rules import Runner, SimData
 from stockscreener.optimize.search import (
     Windows,
@@ -29,7 +31,7 @@ from stockscreener.optimize.search import (
     rules_stage,
     windows,
 )
-from stockscreener.optimize.weights import Candidate, candidates, judge
+from stockscreener.optimize.weights import Candidate, candidates, comp_col, judge
 from stockscreener.research.config import Splits
 from stockscreener.research.dataset import fwd_col, sample_days
 from stockscreener.scoring.config import ModelConfig
@@ -51,6 +53,7 @@ class Context:
     fx_frame: pl.DataFrame
     fx_obs: list[FxObs]
     cands: list[Candidate] = field(default_factory=list)
+    deep: dict[str, Any] | None = None  # the deep search's results (R10a), when asked for
 
     @property
     def horizon(self) -> str:
@@ -79,6 +82,8 @@ class Context:
             self.h,
             {c.key: c.config for c in self.cands},
             self.current,
+            layout(self.current) if self.spec.deep else None,
+            for_history(self.current) if self.spec.deep else None,
         )
 
 
@@ -106,8 +111,40 @@ class Chosen:
         )
 
 
-def after_pass1(ctx: Context, frames: list[pl.DataFrame]) -> Chosen:
+def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None) -> pl.DataFrame:
+    """The deep search (R10a): adds its weighting as the candidate "deep" (with its
+    composite as a column of `rows`), or records why it couldn't run."""
+    readings = Readings(rows, layout(ctx.current))
+    check = deep_search.agreement(rows, readings, ctx.current, CHECK_COL)
+    if not check["ok"]:
+        ctx.deep = {
+            "error": "The fast re-scoring didn't match the scoring engine "
+            f"({check['share_off']:.2%} of rows differ; largest gap {check['max_diff']} "
+            "points), so the deep search was skipped.",
+            "check": check,
+        }
+        return rows
+    res = deep_search.run(
+        rows, readings, ctx.current, ctx.splits, fwd_col(ctx.h), ctx.spec.size, progress
+    )
+    res["check"] = check
+    if "error" in res:
+        ctx.deep = res
+        return rows
+    point = res.pop("point")
+    cfg = config_of(ctx.current, point, "Deep search (R10a).")
+    ctx.cands.append(Candidate("deep", "Deep search", cfg, "base"))
+    ctx.deep = res
+    w = (ctx.current.category_weight("technical"), ctx.current.category_weight("fundamental"))
+    return rows.with_columns(pl.Series(comp_col("deep"), readings.composite(point, w)))
+
+
+def after_pass1(
+    ctx: Context, frames: list[pl.DataFrame], progress: Progress | None = None
+) -> Chosen:
     rows = pl.concat(frames, how="diagonal_relaxed")
+    if ctx.spec.deep:
+        rows = run_deep(ctx, rows, progress)
     w = judge(rows, ctx.cands, ctx.splits, fwd_col(ctx.h), ctx.h, ctx.spec.sample_step)
     cfg = next(c.config for c in ctx.cands if c.key == w["chosen"])
     entries, exits = cutoff_levels(rows, w["chosen"], ctx.splits, cfg)
@@ -213,6 +250,7 @@ def finish(
             return {
                 "error": no_trades(data, win, probe.strategy(ctx.spec, ctx.horizon)),
                 "weights": chosen.weights,
+                "deep": ctx.deep,
             }
         ck = checks_stage(
             runner, ctx.spec, ctx.horizon, win, rs["chosen"], rs["outcomes"], sub(0.7, 1.0)
@@ -230,8 +268,14 @@ def finish(
         "suggested": suggested,
         "strategy": recommended_strategy(rules, ctx.spec, ctx.horizon),
         "windows": win,
-        "trials": len(ctx.cands) + len(rs["outcomes"]),
+        "trials": len(ctx.cands) + len(rs["outcomes"]) + deep_trials(ctx),
+        "deep": ctx.deep,
     }
+
+
+def deep_trials(ctx: Context) -> int:
+    """Every weighting the deep search tried counts as a trial."""
+    return int((ctx.deep or {}).get("evaluated", 0))
 
 
 def run_offline(

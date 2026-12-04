@@ -220,7 +220,8 @@ In order, each must beat the previous one on validation to be used:
 3. **Constrained regression** on ranked signals (ridge, no negative weights), refit every year
    on an expanding window (walk-forward), never on future data.
 
-No unconstrained optimizer over all 50 weights.
+No unconstrained optimizer over all 50 weights. (R10 in §12 proposes a broad search that
+*explores* many more combinations, but still *chooses* with the guard-rails of step 5.)
 
 ### Step 4. Ratings and trading rules
 
@@ -312,6 +313,7 @@ research aid rather than a trading signal.
 | R0 | ✅ *Built 2026-12-02.* **Fixes to the shipped Backtest Lab** (§11): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
 | R7 | **Survivorship fix** (§4b): removed index members, delisted prices, coverage per year | Required before trusting pre-2016 years | Medium |
 | R8 | ✅ *Built 2026-12-03 (research kit).* **Machine-learning model in the research kit** (§10): gradient boosting on the research dataset, refit year by year, compared with the simple models | Shows how much a nonlinear model adds and which signal combinations matter | Medium |
+| R10 | *Proposed 2026-12-04, not approved.* **Deep search** (§12): one-knob-at-a-time sensitivity and a broad search over technical group/signal weights, the technical/fundamental split and half-lives (R10a), then indicator settings moved into the model and swept (R10b), all judged by the same design-years-only checks | Shows how each knob changes results and finds the best balance inside technical, without fooling ourselves | Large |
 | R9 | *Optional, needs LLM opt-in*: score headlines with Claude alongside FinBERT, on forward data only, within the spend cap | Tests whether a stronger language model reads news better | Small |
 
 Every piece extends the look-ahead test suite, as for the backtester.
@@ -518,6 +520,90 @@ chosen rules and cutoffs to stay identical.
 - **Process:** write down each hypothesis and the sign you expect *before* running it (a
   lightweight pre-registration, kept in the trial ledger). It's the cheapest protection
   against fooling yourself.
+
+## 12. Proposal: deep search over weights and indicator settings (R10, not approved)
+
+*Written 2026-12-04 at the owner's request. Nothing here is built until the owner approves it.*
+
+**Why.** R5 tries only a few choices: five technical/fundamental splits, each group switched
+off one at a time, an optional research suggestion, and a grid of trading rules. It never
+changes individual signal weights inside technical, half-lives, or indicator settings (RSI
+length, MACD 12/26/9, moving-average lengths and so on, which are fixed in `technicals/`). The
+owner's goal is a fully optimized balance of technical versus fundamental and, above all,
+the balance *inside* technical, and to see how changing each knob on its own affects results.
+
+**The principle: explore widely, choose carefully.** Exploring means trying many settings
+to learn how each one matters. Choosing means picking the settings to use, and it keeps
+every guard-rail from §5: design years only, walk-forward refits, a pass/fail on validation
+years, the holdout untouched, and every combination tried counted in the deflated-Sharpe and
+PBO checks. The more we try, the harsher those checks get. That's the honest price of a big
+search, and it's why §3's warning (only 10–15 choices can be pinned down reliably) still
+applies to what we *keep*, though not to what we *look at*.
+
+### R10a. Weights inside technical (cheap: signals are already built)
+
+Each stock's signal history is built once, so any weighting is just a re-scoring with the
+unchanged `score()`.
+
+1. **One knob at a time.** Sweep every technical group weight and every signal weight from
+   0 to its maximum, with everything else held at the current model. The same for the
+   technical/fundamental split and each half-life. For each step, record design-year IC and
+   the Sharpe of a backtest with the model's trading rules. Output: one sensitivity chart per
+   knob, which shows whether it matters, which way, and whether the curve is flat (safe) or
+   spiky (noise).
+2. **Pairs.** Heatmaps for the pairs that interact most (picked from step 1 and the research
+   kit's interaction table), e.g. momentum versus trend.
+3. **Broad search.** Thousands of combinations over all technical group and signal weights,
+   the split and half-lives: random sampling first, then a guided search around the best
+   regions. Each is judged by walk-forward IC on the design years.
+4. **Choose.** Prefer a broad plateau (good across neighbouring values) over a single peak,
+   pull the weights partway back toward equal (as in §5 step 3), then run R5's rules stage
+   and checks on the result.
+
+### R10b. Indicator settings (needs the technicals code reworked first)
+
+1. **Move indicator settings into `ModelConfig`**, versioned like everything else, so live
+   scoring and backtests use exactly the settings that were tested (rule 1 in CLAUDE.md).
+   The defaults equal today's fixed values, so existing models don't change.
+2. **Sweep each one over a sensible range**, one at a time first: RSI 7–28, MACD
+   fast/slow/signal, moving-average lengths, Bollinger length and width, ATR length, the
+   52-week window, volume windows, pattern thresholds. Then a small combined search over the
+   ones that mattered.
+3. Each value means rebuilding every stock's signals, so a run covers dozens to a few hundred
+   variants overnight on the server, not thousands. A cache of built signal histories per
+   setting avoids rebuilding the same one twice.
+4. The chosen settings go through R10a's weighting step and R5's checks before being
+   suggested.
+
+### What you get
+
+- A sensitivity chart for every knob, interaction heatmaps, a table of the top combinations
+  with their design and validation results, and plain-language notes on which knobs matter.
+- One recommended **new model version** (never overwriting, never applied automatically),
+  with a button to backtest it on the validation years, as R5 does now.
+- The total number of combinations tried, carried into every later report.
+
+### Risks and limits
+
+- **Overfitting.** The best of thousands of combinations will look great on past data
+  mostly by luck. The checks will reject many results. That's expected and is the point.
+- **Survivorship.** Until R7, the stock list is today's index members, which flatters
+  pre-2016 years. R7 first would make the search more trustworthy.
+- **Where the gains are.** The research (§2, §11) suggests better signals (R3) usually
+  add more than finer weights. A broad search mainly shows where the plateaus are.
+- **Compute.** R10a fits comfortably overnight on the Oracle server. R10b is heavier and
+  runs only one job at a time, like R5.
+
+### Look-ahead tests
+
+Extend `tests/lookahead/test_optimizer_pit.py`: changing data after the design years must
+leave every sensitivity curve, search result and choice identical. Indicator settings in
+`ModelConfig` get a causality test like `test_signal_causality.py` for every variant.
+
+### Size and order
+
+R10a: medium, a few days of work, and results within days of approval. R10b: large, because
+of the technicals rework and its tests. Suggested order: R10a, then R10b, ideally after R7.
 
 ## References
 

@@ -141,6 +141,27 @@ def test_suggestion_is_a_valid_new_config(card: dict) -> None:  # type: ignore[t
         assert all(0 <= w <= 10 for w in g.signals.values())
 
 
+def test_suggestion_never_empties_a_category(card: dict) -> None:  # type: ignore[type-arg]
+    """Regression: when nothing passed, every judged group used to get weight 0, leaving a
+    model that scored exactly 50 on every past day (only news, which has no history)."""
+    cfg = swing_default()
+    none_kept = {
+        **card,
+        "signals": {
+            k: {**v, "verdict": "drop" if v["verdict"] == "keep" else v["verdict"]}
+            for k, v in card["signals"].items()
+        },
+    }
+    new, changes = suggest(cfg, none_kept)
+    assert new == cfg and changes == ["No signal passed the scorecard: the model is unchanged."]
+    # technical passes something, fundamentals judged but nothing passed: left as they are
+    mixed = {**card, "signals": {**card["signals"], "fundamental.roe": {"verdict": "drop"}}}
+    new, changes = suggest(cfg, mixed)
+    assert new.categories["fundamental"] == cfg.categories["fundamental"]
+    assert any("category fundamental" in c for c in changes)
+    assert new.categories["technical"] != cfg.categories["technical"]
+
+
 def test_all_on_switches_everything_on_but_keeps_half_lives() -> None:
     cfg = swing_default()
     on = all_on(cfg)

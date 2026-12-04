@@ -6,6 +6,8 @@
   short-term mean-reversion effect that deserves its own signal).
 - Groups where nothing passed get weight 0. Groups and signals without enough history to
   judge (often news, which is only collected from now on) keep their current weights.
+- A category where no signal passed is left unchanged (zeroing all of it would leave the
+  model nothing to score with); if nothing passed anywhere, the model is returned as it is.
 - Category weights, thresholds, rules, half-lives and freshness are unchanged.
 """
 
@@ -25,10 +27,19 @@ def suggest(config: ModelConfig, card: dict[str, Any]) -> tuple[ModelConfig, lis
     strength: dict[str, float] = {
         k: abs(v.get("ic") or 0.0) for k, v in signals.items() if v["verdict"] == "keep"
     }
-    top = max(strength.values(), default=0.0)
+    if not strength:
+        return config, ["No signal passed the scorecard: the model is unchanged."]
+    top = max(strength.values())
     cats: dict[str, CategoryConfig] = {}
     for cat, cc in config.categories.items():
         if cat in UNTOUCHED:
+            cats[cat] = cc
+            continue
+        cat_signals = [e for g in GROUPS if g.category == cat for e in signals_in_group(g.key)]
+        if not any(e.signal_type in strength for e in cat_signals):
+            judged_any = any(e.signal_type in signals for e in cat_signals)
+            if judged_any:
+                changes.append(f"category {cat}: no signal passed, so its weights are unchanged")
             cats[cat] = cc
             continue
         group_strength: dict[str, float] = {}

@@ -616,6 +616,8 @@ portfolios, a bootstrap and leave-one-year-out. The final holdout years stay uns
   choice held up.
 
 ### How to use it
+- Start with **Trial on 40 stocks**: it takes minutes and shows whether a full run will work
+  (or what stops it). Don't judge or save a model from a trial.
 - If the checks look good, save the suggestion as a new model version (old versions are kept),
   then backtest it with the recommended rules. The page can start that backtest for you.
 - Download `report.md` and `summary.json` and upload them to Claude for a second opinion.

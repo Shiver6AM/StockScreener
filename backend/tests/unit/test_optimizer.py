@@ -300,3 +300,24 @@ def test_no_trades_message() -> None:
     data = SimData([SimSecurity(ref, "A", price_series_empty(), sc, None)], [], {}, [], "CAD")
     msg = no_trades(data, Windows((days[0], days[-1]), None))
     assert "0 of 3 stock-days" in msg
+
+
+def test_no_trades_explains_unfilled_buys() -> None:
+    """With no USD/CAD rates a CAD account can't buy US stocks: the message says so."""
+    from stockscreener.optimize.pipeline import Chosen, no_trades, sim_data
+    from stockscreener.optimize.search import windows
+
+    w = big_world()
+    ctx = context(w, swing_default())
+    from stockscreener.optimize.panel import daily_series
+
+    ctx.pass1()
+    chosen = Chosen({}, ctx.current, [ctx.current.thresholds.buy - 10], [40.0])
+    s2 = chosen.pass2(ctx)
+    daily = [d for inp in w.inputs if (d := daily_series(inp, w.membership.get(inp.ref.id), s2))]
+    data = sim_data(ctx, {inp.ref.id: inp.ref for inp in w.inputs}, daily)
+    data.fx, data.fx_table = [], None  # no exchange rates at all
+    probe = Rules(10, 1, None, 63, 55.0, 42.0).strategy(ctx.spec, ctx.horizon)
+    msg = no_trades(data, windows(ctx.splits, ctx.start, ctx.end), probe)
+    assert "stock-days were rated Buy" in msg and "Their scores:" in msg
+    assert "unfilled: no_fx" in msg  # (the TSX stocks need no exchange rate)

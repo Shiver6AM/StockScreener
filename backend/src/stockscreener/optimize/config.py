@@ -31,6 +31,9 @@ class OptimizerSpec(BaseModel):
     random_portfolios: int = Field(default=100, ge=0, le=1000)
     # a trial on a spread of this many stocks (minutes instead of hours); None = all
     max_stocks: int | None = Field(default=None, ge=10, le=1000)
+    # R10a: also search thousands of weightings inside technical and fundamental
+    # (docs/MODEL_OPTIMIZATION.md §12); `size` sets how many
+    deep: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> "OptimizerSpec":

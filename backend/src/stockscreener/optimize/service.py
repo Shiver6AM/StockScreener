@@ -7,6 +7,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from typing import Any
 
 from sqlalchemy import func, select
@@ -124,12 +125,14 @@ async def execute(db: AsyncSession, run_id: int) -> None:
                 workers,
                 progress,
                 0.02,
-                0.45,
+                0.35,
                 f"Scoring {len(ctx.cands)} weightings",
             )
             if not frames:
                 raise ResearchError("None of these stocks has prices in that period.")
-            chosen = after_pass1(ctx, frames)
+            chosen = await _threaded(
+                partial(after_pass1, ctx, frames), progress, 0.35, 0.45, "Judging weightings"
+            )
             del frames
             daily = await run_pass(
                 db,
@@ -146,7 +149,9 @@ async def execute(db: AsyncSession, run_id: int) -> None:
             refs = {s.id: security_ref(s) for s in secs}
             data = sim_data(ctx, refs, daily)
             del daily
-            res = await _search(ctx, chosen, data, workers, progress)
+            res = await _threaded(
+                lambda cb: finish(ctx, chosen, data, workers, cb), progress, 0.6, 0.99, "Searching"
+            )
             if "error" in res:
                 raise ResearchError(res["error"])
             model = await _config_name(db, run)
@@ -185,24 +190,24 @@ async def execute(db: AsyncSession, run_id: int) -> None:
         await db.commit()
 
 
-async def _search(
-    ctx: Context,
-    chosen: Any,
-    data: Any,
-    workers: int,
+async def _threaded[T](
+    fn: Callable[[Callable[[float, str], None]], T],
     progress: Callable[[float, str], Awaitable[None]],
-) -> dict[str, Any]:
-    state = _State()
+    lo: float,
+    hi: float,
+    stage: str,
+) -> T:
+    """Runs a long, CPU-bound stage in a thread, reporting its progress every few seconds."""
+    state = _State(stage=stage)
 
     def cb(frac: float, stage: str) -> None:
         state.frac, state.stage = frac, stage
 
-    task = asyncio.ensure_future(asyncio.to_thread(finish, ctx, chosen, data, workers, cb))
+    task = asyncio.ensure_future(asyncio.to_thread(fn, cb))
     while not task.done():
         await asyncio.wait({task}, timeout=POLL_SECONDS)
-        await progress(0.6 + 0.39 * state.frac, state.stage)
-    result: dict[str, Any] = task.result()
-    return result
+        await progress(lo + (hi - lo) * state.frac, state.stage)
+    return task.result()
 
 
 async def count_running(db: AsyncSession, user_id: int) -> int:

@@ -27,6 +27,11 @@ SIZES = {
     "quick": "Quick (about 25 rule settings; roughly 1-3 hours on the S&P 500)",
     "full": "Full (about 120 rule settings; several hours, leave it overnight)",
 }
+DEEP = (
+    "Deep search of the weights: also tries thousands of weightings inside technical and "
+    "fundamental (each group, each signal, the technical share, event half-lives). Adds "
+    "roughly 10-30 minutes (quick) or 30-90 minutes (full) on the S&P 500."
+)
 
 
 class CreateOptimizer(BaseModel):
@@ -118,6 +123,7 @@ async def options(db: DbSession, user: CurrentUser) -> dict[str, Any]:
     return {
         "universes": UNIVERSES,
         "sizes": SIZES,
+        "deep": DEEP,
         "research_runs": [{"id": i, "name": n} for i, n in research],
         "defaults": OptimizerSpec().model_dump(mode="json"),
         "disclaimer": NOT_ADVICE,
@@ -147,6 +153,8 @@ async def create_run(db: DbSession, user: CurrentUser, body: dict[str, Any]) -> 
     if await count_running(db, user.id) >= MAX_ACTIVE:
         raise _bad(ValueError("An optimizer run is already waiting or running."), 429)
     size = f"trial ({spec.max_stocks} stocks)" if spec.max_stocks else spec.size
+    if spec.deep:
+        size += " · deep"
     default = f"{pw.profile.name} v{version.version} · {UNIVERSES[spec.universe]} · {size}"
     run = OptimizerRun(
         user_id=user.id,

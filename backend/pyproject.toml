@@ -70,7 +70,7 @@ plugins = ["pydantic.mypy"]
 files = ["src"]
 
 [[tool.mypy.overrides]]
-module = ["arq.*", "exchange_calendars.*", "yfinance.*", "transformers.*", "sklearn.*"]
+module = ["arq.*", "exchange_calendars.*", "yfinance.*", "transformers.*", "sklearn.*", "scipy.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

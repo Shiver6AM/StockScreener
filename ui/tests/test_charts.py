@@ -169,3 +169,25 @@ def test_optimizer_heatmap() -> None:
     tr = fig.data[0]
     assert list(tr.y) == ["none", "10"] and list(tr.x) == ["20", "63"]
     assert tr.text[0][1] == ""
+
+
+def test_deep_search_charts() -> None:
+    from charts import build_ic_heatmap, build_knob_ranges, build_sensitivity
+
+    knobs = [
+        {
+            "label": "Momentum (group)",
+            "range": 0.02,
+            "values": [0.0, 1.2],
+            "ic": [0.01, 0.03],
+            "base": 1.2,
+        },
+        {"label": "Trend (group)", "range": None, "values": [0.0], "ic": [None], "base": 0.0},
+    ]
+    assert list(build_knob_ranges(knobs).data[0].y) == ["Momentum (group)"]
+    fig = build_sensitivity(knobs[0], 0.03)
+    assert list(fig.data[0].x) == ["0", "1.2"] and fig.data[0].marker.color[1] == "#e45756"
+    hm = build_ic_heatmap(
+        {"x": "a", "y": "b", "x_values": [0.0, 1.0], "y_values": [2.0], "ic": [[0.01, None]]}
+    )
+    assert hm.data[0].text[0][1] == ""

@@ -505,3 +505,71 @@ def build_heatmap(hm: dict[str, Any]) -> go.Figure:
         yaxis={"title": names.get(hm["y"], hm["y"]), "type": "category"},
     )
     return fig
+
+
+def build_knob_ranges(knobs: list[dict[str, Any]], top: int = 25) -> go.Figure:
+    """Deep search: how far each knob moved the design IC on its own (most first)."""
+    rows = [k for k in knobs if k.get("range") is not None][:top][::-1]
+    fig = go.Figure(
+        go.Bar(
+            x=[k["range"] for k in rows],
+            y=[k["label"] for k in rows],
+            orientation="h",
+            marker_color="#4c78a8",
+            hovertemplate="%{y}: IC range %{x:.4f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        height=max(240, 22 * len(rows) + 60),
+        margin={"l": 10, "r": 10, "t": 10, "b": 10},
+        xaxis={"title": "Change in design IC across its values"},
+    )
+    return fig
+
+
+def build_sensitivity(knob: dict[str, Any], current_ic: float | None = None) -> go.Figure:
+    """Deep search: design IC for each value of one knob, the rest as the current model."""
+    xs = [f"{v:g}" for v in knob["values"]]
+    colors = ["#e45756" if v == knob["base"] else "#4c78a8" for v in knob["values"]]
+    fig = go.Figure(
+        go.Bar(
+            x=xs,
+            y=knob["ic"],
+            marker_color=colors,
+            hovertemplate="value %{x}: IC %{y:.4f}<extra></extra>",
+        )
+    )
+    if current_ic is not None:
+        fig.add_hline(y=current_ic, line_dash="dot", line_color="#888")
+    fig.update_layout(
+        height=300,
+        margin={"l": 10, "r": 10, "t": 30, "b": 10},
+        title={"text": f"{knob['label']} (red = current value)", "font": {"size": 13}},
+        xaxis={"title": "Value", "type": "category"},
+        yaxis={"title": "Design IC"},
+    )
+    return fig
+
+
+def build_ic_heatmap(pair: dict[str, Any]) -> go.Figure:
+    """Deep search: design IC for each combination of two knobs."""
+    z = pair["ic"]
+    fig = go.Figure(
+        go.Heatmap(
+            x=[f"{v:g}" for v in pair["x_values"]],
+            y=[f"{v:g}" for v in pair["y_values"]],
+            z=z,
+            colorscale="RdYlGn",
+            text=[["" if c is None else f"{c:.3f}" for c in row] for row in z],
+            texttemplate="%{text}",
+            colorbar={"title": "IC"},
+            hovertemplate="%{x} / %{y}: IC %{z:.4f}<extra></extra>",
+        )
+    )
+    fig.update_layout(
+        height=340,
+        margin={"l": 10, "r": 10, "t": 30, "b": 10},
+        xaxis={"title": pair["x"], "type": "category"},
+        yaxis={"title": pair["y"], "type": "category"},
+    )
+    return fig

@@ -26,6 +26,7 @@ from stockscreener.scoring.catalog import CATEGORIES, GROUPS, signal_catalog
 from stockscreener.scoring.config import DEFAULT_PROFILES, RATINGS, ModelConfig
 from stockscreener.scoring.engine import ScoreResult
 from stockscreener.scoring.pit import TORONTO
+from stockscreener.technicals.settings import describe as describe_settings
 
 router = APIRouter(tags=["scoring"])
 NOT_ADVICE = "Personal research tool, not investment advice."
@@ -95,6 +96,7 @@ async def catalog(db: DbSession, _user: CurrentUser) -> dict[str, Any]:
             for key, (name, cfg) in DEFAULT_PROFILES.items()
         },
         "ratings": list(RATINGS),
+        "technical_settings": describe_settings(),
     }
 
 

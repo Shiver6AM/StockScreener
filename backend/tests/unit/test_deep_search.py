@@ -11,7 +11,7 @@ import pytest
 from stockscreener.markets import sessions
 from stockscreener.optimize.config import OptimizerSpec
 from stockscreener.optimize.deep import IcPanel, agreement, knobs, shrink
-from stockscreener.optimize.fast import Readings, config_of, layout, point_of
+from stockscreener.optimize.fast import Point, Readings, config_of, layout, point_of
 from stockscreener.optimize.panel import CHECK_COL, Shared, sample_rows
 from stockscreener.optimize.pipeline import run_offline
 from stockscreener.optimize.report import build_report, build_summary
@@ -25,9 +25,12 @@ from tests.backtest_helpers import BT_END, BT_START, fx_frame
 from tests.optimize_helpers import big_world, context
 
 
-def _variants(base: ModelConfig, n: int, seed: int) -> list[ModelConfig]:
-    """Random weightings on the knobs' grids (half-lives among those captured)."""
-    lay = layout(base)
+def _variants(
+    base: ModelConfig, n: int, seed: int, indicators: bool = False
+) -> list[tuple[Point, ModelConfig]]:
+    """Random weightings on the knobs' grids (half-lives among those captured; with
+    `indicators`, random indicator settings too)."""
+    lay = layout(base, indicators)
     ks = knobs(base, lay)
     rnd = random.Random(seed)  # noqa: S311
     out = []
@@ -35,11 +38,13 @@ def _variants(base: ModelConfig, n: int, seed: int) -> list[ModelConfig]:
         p = point_of(base)
         for k in ks:
             p[k.key] = rnd.choice(k.grid)
-        out.append(config_of(base, p))
+        out.append((p, config_of(base, p)))
     return out
 
 
-def _rows(base: ModelConfig, configs: dict[str, ModelConfig]) -> pl.DataFrame:
+def _rows(
+    base: ModelConfig, configs: dict[str, ModelConfig], indicators: bool = False
+) -> pl.DataFrame:
     w = big_world()
     fx: list[FxObs] = w.fx
     days = {m: sessions(m, BT_START, BT_END)[::3] for m in ("US", "TSX")}
@@ -53,23 +58,28 @@ def _rows(base: ModelConfig, configs: dict[str, ModelConfig]) -> pl.DataFrame:
         5,
         {k: for_history(c) for k, c in configs.items()},
         base,
-        layout(base),
+        layout(base, indicators),
         for_history(base),
     )
     frames = [sample_rows(inp, w.membership.get(inp.ref.id), shared) for inp in w.inputs]
     return pl.concat([f for f in frames if f is not None], how="diagonal_relaxed")
 
 
+@pytest.mark.parametrize("indicators", [False, True], ids=["weights", "indicators"])
 @pytest.mark.parametrize("make", [swing_default, long_term_default])
-def test_fast_composite_equals_score(make) -> None:  # type: ignore[no-untyped-def]
+def test_fast_composite_equals_score(make, indicators: bool) -> None:  # type: ignore[no-untyped-def]
     base = make()
-    variants = {f"v{i}": c for i, c in enumerate(_variants(base, 6, seed=3))}
-    rows = _rows(base, variants)
-    readings = Readings(rows, layout(base))
+    pairs = _variants(base, 6, seed=3, indicators=indicators)
+    variants = {f"v{i}": c for i, (_, c) in enumerate(pairs)}
+    points = {f"v{i}": p for i, (p, _) in enumerate(pairs)}
+    if indicators:  # the settings really moved
+        assert any(not c.technicals.is_default() for c in variants.values())
+    rows = _rows(base, variants, indicators)
+    readings = Readings(rows, layout(base, indicators))
     weights = (base.category_weight("technical"), base.category_weight("fundamental"))
     assert agreement(rows, readings, base, CHECK_COL)["ok"]
-    for key, cfg in variants.items():
-        fast = readings.composite(point_of(cfg), weights)
+    for key in variants:
+        fast = readings.composite(points[key], weights)
         real = rows.get_column(f"c:{key}").to_numpy()
         off = np.abs(fast - real) > 0.11
         assert off.mean() <= 0.002, (key, float(np.abs(fast - real).max()))
@@ -130,6 +140,29 @@ def test_knobs_cover_technical_and_fundamental_only() -> None:
     )
     assert not any("news" in k or "sentiment" in k for k in ks)
     assert all(k.base in k.grid for k in ks.values())
+
+
+def test_indicator_knobs_and_config() -> None:
+    base = swing_default()
+    lay = layout(base, indicators=True)
+    ks = {k.key: k for k in knobs(base, lay)}
+    rsi = ks["ind:rsi_period"]
+    assert rsi.labels and rsi.show(rsi.base) == "14"
+    assert ks["ind:macd"].show(ks["ind:macd"].base) == "12/26/9"
+    p = point_of(base)
+    p["ind:rsi_period"] = float(rsi.labels.index("7"))
+    p["ind:macd"] = 0.0
+    cfg = config_of(base, p)
+    assert cfg.technicals.rsi_period == 7
+    assert (cfg.technicals.macd_fast, cfg.technicals.macd_slow) == (8, 17)
+    assert config_of(base, point_of(base)).technicals == base.technicals
+    # a model with its own setting keeps it among the options
+    own = base.model_copy(
+        update={"technicals": base.technicals.model_copy(update={"rsi_period": 11})}
+    )
+    k2 = {k.key: k for k in knobs(own, layout(own, True))}["ind:rsi_period"]
+    assert k2.show(k2.base) == "11" and "14" in (k2.labels or ())
+    assert len(lay.variants(base.technicals)) == sum(len(k.options) - 1 for k in lay.indicators)
 
 
 def test_deep_search_end_to_end() -> None:

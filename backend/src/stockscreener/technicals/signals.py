@@ -12,6 +12,7 @@ import polars as pl
 from stockscreener.prices import with_adjusted_close
 from stockscreener.technicals.indicators import compute_indicators
 from stockscreener.technicals.patterns import detect_events, event_label
+from stockscreener.technicals.settings import DEFAULT_SETTINGS, TechnicalSettings
 
 
 @dataclass(frozen=True)
@@ -25,6 +26,13 @@ class SignalDef:
 
 def _clip(e: pl.Expr) -> pl.Expr:
     return e.clip(-1.0, 1.0)
+
+
+def _obv_trend(window: int) -> pl.Expr:
+    return _clip(
+        (pl.col("obv") - pl.col("obv").shift(window))
+        / pl.col("volume").cast(pl.Float64).rolling_sum(window, min_samples=window)
+    )
 
 
 CONTINUOUS: list[SignalDef] = [
@@ -89,10 +97,7 @@ CONTINUOUS: list[SignalDef] = [
         "volume",
         "On-balance volume trend (20 days)",
         "obv",
-        _clip(
-            (pl.col("obv") - pl.col("obv").shift(20))
-            / pl.col("volume").cast(pl.Float64).rolling_sum(20, min_samples=20)
-        ),
+        _obv_trend(DEFAULT_SETTINGS.obv_period),  # continuous_signals uses the model's
     ),
     SignalDef(
         "relative.rs63",
@@ -119,7 +124,9 @@ SIGNAL_SCHEMA = {
 }
 
 
-def continuous_signals(ind: pl.DataFrame) -> pl.DataFrame:
+def continuous_signals(
+    ind: pl.DataFrame, settings: TechnicalSettings = DEFAULT_SETTINGS
+) -> pl.DataFrame:
     if ind.is_empty():
         return pl.DataFrame(schema=SIGNAL_SCHEMA)
     df = ind.sort("date")
@@ -128,7 +135,9 @@ def continuous_signals(ind: pl.DataFrame) -> pl.DataFrame:
             "date",
             pl.lit(s.key).alias("signal_type"),
             pl.col(s.value_col).cast(pl.Float64).alias("value"),
-            s.score.cast(pl.Float64).alias("score"),
+            (_obv_trend(settings.obv_period) if s.key == "volume.obv_trend" else s.score)
+            .cast(pl.Float64)
+            .alias("score"),
             pl.lit(None, dtype=pl.String).alias("details"),
         )
         .drop_nulls(["score"])
@@ -138,8 +147,10 @@ def continuous_signals(ind: pl.DataFrame) -> pl.DataFrame:
     return pl.concat(frames).cast(SIGNAL_SCHEMA)  # type: ignore[arg-type]
 
 
-def event_signals(ind: pl.DataFrame) -> pl.DataFrame:
-    events = detect_events(ind)
+def event_signals(
+    ind: pl.DataFrame, settings: TechnicalSettings = DEFAULT_SETTINGS
+) -> pl.DataFrame:
+    events = detect_events(ind, settings)
     if events.is_empty():
         return pl.DataFrame(schema=SIGNAL_SCHEMA)
     group = (
@@ -162,15 +173,19 @@ def event_signals(ind: pl.DataFrame) -> pl.DataFrame:
     ).cast(SIGNAL_SCHEMA)  # type: ignore[arg-type]
 
 
-def signal_frame(bars: pl.DataFrame, benchmark: pl.DataFrame | None) -> pl.DataFrame:
+def signal_frame(
+    bars: pl.DataFrame,
+    benchmark: pl.DataFrame | None,
+    settings: TechnicalSettings = DEFAULT_SETTINGS,
+) -> pl.DataFrame:
     """Every technical signal (continuous + events) for every day of `bars` (raw bars,
-    BAR_SCHEMA). Causal: a day's signals depend only on bars up to that day (see
-    tests/lookahead/test_signal_causality.py)."""
+    BAR_SCHEMA), with the given indicator settings. Causal: a day's signals depend only on
+    bars up to that day (see tests/lookahead/test_signal_causality.py)."""
     if bars.height < 30:
         return pl.DataFrame(schema=SIGNAL_SCHEMA)
     bench = with_adjusted_close(benchmark) if benchmark is not None and benchmark.height else None
-    ind = compute_indicators(with_adjusted_close(bars), bench)
-    return pl.concat([continuous_signals(ind), event_signals(ind)])
+    ind = compute_indicators(with_adjusted_close(bars), bench, settings)
+    return pl.concat([continuous_signals(ind, settings), event_signals(ind, settings)])
 
 
 def signal_label(signal_type: str) -> str:

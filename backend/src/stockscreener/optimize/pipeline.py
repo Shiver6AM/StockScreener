@@ -16,7 +16,7 @@ from stockscreener.backtest.service import Membership
 from stockscreener.backtest.simulate import FxTable, SimSecurity, simulate
 from stockscreener.optimize import deep as deep_search
 from stockscreener.optimize.config import OptimizerSpec, Rules
-from stockscreener.optimize.fast import Readings, config_of, layout
+from stockscreener.optimize.fast import Layout, Readings, config_of, layout
 from stockscreener.optimize.panel import CHECK_COL, Shared, daily_series, sample_rows
 from stockscreener.optimize.rules import Runner, SimData
 from stockscreener.optimize.search import (
@@ -63,6 +63,9 @@ class Context:
     def h(self) -> int:
         return self.spec.main_horizon(self.current)
 
+    def layout(self) -> Layout:
+        return layout(self.current, self.spec.deep_indicators)
+
     @property
     def splits(self) -> Splits:
         return Splits(self.start, self.end, self.spec.research_spec(), self.h)
@@ -82,7 +85,7 @@ class Context:
             self.h,
             {c.key: c.config for c in self.cands},
             self.current,
-            layout(self.current) if self.spec.deep else None,
+            self.layout() if self.spec.deep else None,
             for_history(self.current) if self.spec.deep else None,
         )
 
@@ -114,7 +117,7 @@ class Chosen:
 def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None) -> pl.DataFrame:
     """The deep search (R10a): adds its weighting as the candidate "deep" (with its
     composite as a column of `rows`), or records why it couldn't run."""
-    readings = Readings(rows, layout(ctx.current))
+    readings = Readings(rows, ctx.layout())
     check = deep_search.agreement(rows, readings, ctx.current, CHECK_COL)
     if not check["ok"]:
         ctx.deep = {

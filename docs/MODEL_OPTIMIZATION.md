@@ -313,7 +313,7 @@ research aid rather than a trading signal.
 | R0 | ✅ *Built 2026-12-02.* **Fixes to the shipped Backtest Lab** (§11): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
 | R7 | **Survivorship fix** (§4b): removed index members, delisted prices, coverage per year | Required before trusting pre-2016 years | Medium |
 | R8 | ✅ *Built 2026-12-03 (research kit).* **Machine-learning model in the research kit** (§10): gradient boosting on the research dataset, refit year by year, compared with the simple models | Shows how much a nonlinear model adds and which signal combinations matter | Medium |
-| R10 | *Approved 2026-12-04. R10a built 2026-12-04; R10b next.* **Deep search** (§12): one-knob-at-a-time sensitivity and a broad search over technical group/signal weights, the technical/fundamental split and half-lives (R10a), then indicator settings moved into the model and swept (R10b), all judged by the same design-years-only checks | Shows how each knob changes results and finds the best balance inside technical, without fooling ourselves | Large |
+| R10 | *Approved 2026-12-04. R10a and R10b built 2026-12-04.* **Deep search** (§12): one-knob-at-a-time sensitivity and a broad search over technical group/signal weights, the technical/fundamental split and half-lives (R10a), then indicator settings moved into the model and swept (R10b), all judged by the same design-years-only checks | Shows how each knob changes results and finds the best balance inside technical, without fooling ourselves | Large |
 | R9 | *Optional, needs LLM opt-in*: score headlines with Claude alongside FinBERT, on forward data only, within the spend cap | Tests whether a stronger language model reads news better | Small |
 
 Every piece extends the look-ahead test suite, as for the backtester.
@@ -524,8 +524,8 @@ chosen rules and cutoffs to stay identical.
 
 ## 12. Deep search over weights and indicator settings (R10)
 
-*Written 2026-12-04 at the owner's request and approved the same day. R10a is built (see
-"R10a as built" below and ADR 0009); R10b is next.*
+*Written 2026-12-04 at the owner's request and approved the same day. R10a and R10b are built
+(see "R10a as built", "R10b as built" below and ADRs 0009, 0010).*
 
 **Why.** R5 tries only a few choices: five technical/fundamental splits, each group switched
 off one at a time, an optional research suggestion, and a grid of trading rules. It never
@@ -598,6 +598,26 @@ heatmaps, the chosen changes, best points), a "Deep search over weights" section
    setting avoids rebuilding the same one twice.
 4. The chosen settings go through R10a's weighting step and R5's checks before being
    suggested.
+
+### R10b as built (2026-12-04)
+
+Tick **Also try indicator settings** on the Optimizer page (`"deep_indicators": true`, CLI
+`--deep-indicators`; it turns the deep search on). The model editor has an **Indicators** tab.
+Code: `technicals/settings.py` (`TechnicalSettings`, `AFFECTS`), `ModelConfig.technicals`,
+`technicals/{indicators,patterns,signals}.py` taking the settings,
+`scoring/data.technical_signals` (live recompute), `optimize/fast.OPTIONS`/`IndKnob` and the
+variant captures in `optimize/panel.py`. Differences from the plan above:
+
+- No full rebuild per combination. Each setting changes only its own signals (checked by a
+  test), so pass 1 builds one extra signal history per *option* (37 in all) and captures the
+  affected readings; the fast composite then combines any choices exactly. So indicator
+  settings get thousands of combinations too, not dozens.
+- Settings searched: RSI length, MACD lengths (as one knob: 8/17/9, 12/26/9, 19/39/9,
+  24/52/18), stochastic, rate of change, Bollinger, CMF and OBV-trend lengths, relative
+  strength window, the long moving average, the 52-week window, the breakout window, the gap
+  size and the volume-spike size. Bollinger width, ATR, ADX and the 50-day average stay fixed.
+- Live scores for a model with non-default settings recompute its technical signals from
+  prices (the nightly job keeps storing the defaults). Charts show the defaults.
 
 ### What you get
 

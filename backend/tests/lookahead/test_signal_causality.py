@@ -11,6 +11,7 @@ from stockscreener.fundamentals.facts import extract_facts
 from stockscreener.fundamentals.signals import daily_panel, fundamental_signal_frame
 from stockscreener.markets import Market, session_close_utc
 from stockscreener.providers.sec import parse_filings
+from stockscreener.technicals.settings import DEFAULT_SETTINGS, TechnicalSettings
 from stockscreener.technicals.signals import signal_frame
 from tests.backtest_helpers import walk_bars
 from tests.helpers import fixture_bars
@@ -32,13 +33,34 @@ def _same(full: pl.DataFrame, cut_frame: pl.DataFrame, cut: date) -> None:
     assert bad.is_empty(), bad.head(10)
 
 
+# R10b: a model's own indicator settings must be just as causal (every setting moved)
+OTHER_SETTINGS = TechnicalSettings(
+    rsi_period=7,
+    macd_fast=8,
+    macd_slow=17,
+    macd_signal=5,
+    stoch_period=5,
+    roc_period=60,
+    bb_period=50,
+    cmf_period=40,
+    obv_period=60,
+    rs_period=126,
+    sma_long=150,
+    range_window=126,
+    breakout_window=10,
+    gap_pct=0.01,
+    volume_spike=2.0,
+)
+
+
+@pytest.mark.parametrize("settings", [DEFAULT_SETTINGS, OTHER_SETTINGS], ids=["default", "other"])
 @pytest.mark.parametrize("name", ["AAPL", "RY_TO"])
-def test_technical_signals_never_use_later_prices(name: str) -> None:
+def test_technical_signals_never_use_later_prices(name: str, settings: TechnicalSettings) -> None:
     bars, bench = fixture_bars(name), fixture_bars("SPY")
-    full = signal_frame(bars, bench)
+    full = signal_frame(bars, bench, settings)
     for cut in CUTS:
         truncated = signal_frame(
-            bars.filter(pl.col("date") <= cut), bench.filter(pl.col("date") <= cut)
+            bars.filter(pl.col("date") <= cut), bench.filter(pl.col("date") <= cut), settings
         )
         _same(full, truncated, cut)
 

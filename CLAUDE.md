@@ -6,7 +6,7 @@ Personal stock research tool: news/social sentiment + technical + fundamental an
 
 ## Status
 
-Phases 0–5 are built (foundations; prices + technicals; fundamentals, insiders, earnings; news + sentiment; scoring model + editor + screener; backtesting), plus B1 guidance pop-ups/glossary, B2 automatic deploys, R0/R1, the research kit (R2+R4+R8) and the R5 optimizer and R10a (deep search over weights; R10 approved, R10b next). The app runs on the owner's Oracle server. **Don't start a phase until the owner approves it.**
+Phases 0–5 are built (foundations; prices + technicals; fundamentals, insiders, earnings; news + sentiment; scoring model + editor + screener; backtesting), plus B1 guidance pop-ups/glossary, B2 automatic deploys, R0/R1, the research kit (R2+R4+R8) and the R5 optimizer and R10 (deep search over weights, R10a, and indicator settings, R10b). The app runs on the owner's Oracle server. **Don't start a phase until the owner approves it.**
 
 ## Stack
 
@@ -32,7 +32,7 @@ uv run stockscreener --help                   # admin CLI (create-user, list-use
 uv run stockscreener data bootstrap|universes|prices|fx|signals|sec|yahoo-fundamentals|snapshots|news|scores   # run data jobs now
 uv run stockscreener research run --user-id 1 --profile-id 1 [--universe sp500] [--out DIR]   # research run now
 uv run stockscreener research export RUN_ID --out DIR | research analyze run_7.parquet --out DIR
-uv run stockscreener optimize run --user-id 1 --profile-id 1 [--size quick] [--research-run 7] [--deep] [--out DIR]   # optimizer now
+uv run stockscreener optimize run --user-id 1 --profile-id 1 [--size quick] [--research-run 7] [--deep] [--deep-indicators] [--out DIR]   # optimizer now
 uv run stockscreener optimize export RUN_ID --out DIR
 
 # UI (from ui/)
@@ -57,6 +57,7 @@ The look-ahead-bias suite (`tests/lookahead`) must always pass; extend it with a
 - Guide/glossary text lives in `ui/streamlit/guide_content.md`; `tests/unit/test_guide_coverage.py` fails if any indicator/event/signal/metric lacks a glossary entry, so add one with every new signal.
 - Research kit (`docs/MODEL_OPTIMIZATION.md` §10a, ADR 0007): `research/` (config = `ResearchSpec`/`Splits`/`all_on`, dataset = rows of `sig:`/`raw:`/`cat:` readings + `fwd*` labels, stats, scorecard, models = walk-forward incl. scikit-learn trees, suggest, report, analyze = no-DB analysis, service = DB + job), `api/routers/research.py`, `ui/streamlit/page_research.py`, table `research_runs`, Parquet in `RESEARCH_DIR`. Labels are the only forward-looking columns (`tests/lookahead/test_research_pit.py`).
 - Optimizer (R5, `docs/MODEL_OPTIMIZATION.md` §10b, ADR 0008): `optimize/` (config = `OptimizerSpec`/`Rules`/grids, weights = candidates + IC judging, panel = the two scoring passes, rules = `simulate` jobs in a process pool + plateau, checks = deflated Sharpe/PBO/bootstrap, search = rules + checks stages, pipeline = `Context`/`finish`/`run_offline`, report, service = DB + job), `api/routers/optimizer.py`, `ui/streamlit/page_optimizer.py`, table `optimizer_runs`. Every choice uses design years only (`tests/lookahead/test_optimizer_pit.py`); the holdout is never used. Deep search (R10a, `spec.deep`, ADR 0009): `optimize/fast.py` (captured readings + fast composite that must match `score()`; checked every run) and `optimize/deep.py` (sensitivity, random + guided search, plateau + shrink, walk-forward). A scoring-engine change must be mirrored in `fast.Readings` (`tests/unit/test_deep_search.py` catches drift).
+- Indicator settings (R10b, ADR 0010): `technicals/settings.py` (`TechnicalSettings` in `ModelConfig.technicals`; `AFFECTS` = signals each setting changes, tested). Defaults = the old fixed values; nightly signals use them. Backtests/optimizer rebuild signals with the model's settings; live scoring recomputes technical signals for non-default settings (`scoring/data.technical_signals`). `deep_indicators` adds `ind:*` knobs (`optimize/fast.OPTIONS`) from per-option variant captures. A new setting needs an `AFFECTS` entry, a `DESCRIPTIONS` entry and options.
 - Analyst snapshots (R1, `docs/MODEL_OPTIMIZATION.md` §4c): `ingestion/snapshots.py` + `YahooFundamentals.analyst_snapshot`, tables `analyst_snapshots`/`estimate_snapshots`, one row per market-local day; read them point-in-time by `fetched_at`. Not used in scoring yet. An empty Yahoo answer is never stored (yfinance hides blocked requests).
 - Price history: `PRICE_HISTORY_YEARS` (default 20). `securities.history_from` records how far back was requested; a larger setting re-downloads each history once. USD/CAD before 2017 is Bank of Canada's legacy noon rate (from 2007-05-01).
 - Signals: continuous (last ~400 days) + events (full history), score −1..+1, `available_at` = session close. Writes are incremental; pass `full_ids` after a price re-fetch.

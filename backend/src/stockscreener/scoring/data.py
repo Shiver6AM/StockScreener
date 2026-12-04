@@ -1,9 +1,11 @@
 """Load PitData from the database. Rows are filtered on `available_at <= until` here too, and
 the PointInTimeView filters again on each `as_of`."""
 
+import json
 from collections.abc import Sequence
 from datetime import date, datetime, timedelta
 
+import polars as pl
 from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,7 +20,9 @@ from stockscreener.db.models import (
     Security,
     Signal,
 )
-from stockscreener.markets import session_close_utc
+from stockscreener.ingestion.signals import benchmark_bars
+from stockscreener.markets import Market, session_close_utc
+from stockscreener.prices import load_bars
 from stockscreener.scoring.catalog import EVENT_PREFIXES
 from stockscreener.scoring.config import ModelConfig
 from stockscreener.scoring.engine import NEWS_LOOKBACK_DAYS
@@ -33,6 +37,16 @@ from stockscreener.scoring.pit import (
     earnings_known_at,
     fx_available_at,
 )
+from stockscreener.technicals.patterns import EVENTS
+from stockscreener.technicals.settings import DEFAULT_SETTINGS, TechnicalSettings
+from stockscreener.technicals.signals import CONTINUOUS, signal_frame
+
+_TECH_TYPES = {s.key for s in CONTINUOUS} | {f"event.{k}" for k in EVENTS}
+
+
+def is_technical(signal_type: str) -> bool:
+    """Signals computed from prices by `technicals` (and so by the indicator settings)."""
+    return signal_type in _TECH_TYPES or signal_type.startswith("candle.")
 
 
 def security_ref(sec: Security) -> SecurityRef:
@@ -115,6 +129,17 @@ async def load_pit_data(
         if avail <= until:
             bars[sid].append(BarObs(d, float(close), float(vol), avail))
 
+    tech_settings = {c.technicals for c in configs} or {DEFAULT_SETTINGS}
+    if len(tech_settings) > 1:
+        raise ValueError("can't load data for models with different indicator settings at once")
+    tech_st = next(iter(tech_settings))
+    if not tech_st.is_default():  # R10b: the stored signals use the default settings
+        tech = await technical_signals(
+            db, securities, start - max(cont_back, event_back), until, tech_st
+        )
+        for i in ids:
+            signals[i] = [o for o in signals[i] if not is_technical(o.signal_type)] + tech[i]
+
     fx: list[FxObs] = []
     if any(s.currency == "CAD" for s in securities):
         fx = await load_fx_obs(db, (start - timedelta(days=14)).date(), until)
@@ -131,6 +156,37 @@ async def load_pit_data(
         )
         for s in securities
     }
+
+
+async def technical_signals(
+    db: AsyncSession,
+    securities: Sequence[Security],
+    since: datetime,
+    until: datetime,
+    settings: TechnicalSettings,
+) -> dict[int, list[SignalObs]]:
+    """Technical signals recomputed from each stock's full price history with a model's own
+    indicator settings, as the nightly job computes them with the defaults. Only rows dated
+    from `since` and known by `until`."""
+    # as the nightly job does (ingestion.signals.compute_and_store)
+    bench = {m.value: await benchmark_bars(db, m) for m in Market}
+    out: dict[int, list[SignalObs]] = {}
+    for s in securities:
+        bars = await load_bars(db, s.id, end=until.date())
+        out[s.id] = []
+        if bars.height < 30:  # as the nightly job
+            continue
+        frame = signal_frame(bars, bench.get(s.market), settings).filter(
+            pl.col("date") >= since.date()
+        )
+        obs = out[s.id]
+        for t, d, sc, val, det in frame.select(
+            "signal_type", "date", "score", "value", "details"
+        ).iter_rows():
+            avail = session_close_utc(s.market, d)
+            if avail <= until:
+                obs.append(SignalObs(t, d, float(sc), val, avail, json.loads(det) if det else None))
+    return out
 
 
 async def load_news(

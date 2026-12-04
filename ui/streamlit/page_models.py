@@ -38,6 +38,10 @@ def _filled(config: dict[str, Any], catalog: dict[str, Any]) -> dict[str, Any]:
                 groups.setdefault(g["key"], {"weight": 1.0, "signals": {}, "half_life_days": None})
                 groups[g["key"]].setdefault("signals", {})
     cfg.setdefault("news", {"source_weights": {}, "author_weights": {}})
+    # versions saved before indicator settings existed use the defaults
+    tech = cfg.setdefault("technicals", {})
+    for s in catalog.get("technical_settings", []):
+        tech.setdefault(s["key"], s["default"])
     return cfg
 
 
@@ -80,7 +84,9 @@ def models_page() -> None:
     draft: dict[str, Any] = st.session_state[dk]
     ep = _epoch(pid)
 
-    tabs = st.tabs(["⚖️ Weights", "📰 News sources", "🎚️ Ratings & rules", "🕘 Versions"])
+    tabs = st.tabs(
+        ["⚖️ Weights", "📰 News sources", "🎚️ Ratings & rules", "📈 Indicators", "🕘 Versions"]
+    )
     with tabs[0]:
         _weights_tab(draft, catalog, pid, ep)
     with tabs[1]:
@@ -88,6 +94,8 @@ def models_page() -> None:
     with tabs[2]:
         _rules_tab(draft, pid, ep)
     with tabs[3]:
+        _indicators_tab(draft, catalog, pid, ep)
+    with tabs[4]:
         _versions_tab(model)
 
     changed = _filled(model["config"], catalog) != draft
@@ -371,6 +379,55 @@ def _rules_tab(draft: dict[str, Any], pid: int, ep: int) -> None:
     f["news_days"] = int(
         c[2].number_input("News", 1, 60, int(f.get("news_days", 14)), key=f"f3_{pid}_{ep}")
     )
+
+
+def _indicators_tab(draft: dict[str, Any], catalog: dict[str, Any], pid: int, ep: int) -> None:
+    rows = catalog.get("technical_settings") or []
+    tech = draft.setdefault("technicals", {})
+    st.caption(
+        "Lengths and thresholds the technical signals are computed with. The defaults are the "
+        "usual textbook settings. The optimizer's deep search can try others for you. With "
+        "settings other than the defaults, this model's scores take a little longer: its "
+        "technical signals are recomputed from prices instead of read from the nightly ones."
+    )
+    guide_button("models.indicators", [], None, label="ⓘ About indicator settings")
+    cols = st.columns(2)
+    for i, s in enumerate(rows):
+        col = cols[i % 2]
+        cur = tech.get(s["key"], s["default"])
+        label = s["label"] + ("" if cur == s["default"] else f" · default {s['default']}")
+        if s["kind"] == "float":
+            tech[s["key"]] = float(
+                col.number_input(
+                    label,
+                    float(s["min"]),
+                    float(s["max"]),
+                    float(cur),
+                    0.005 if s["max"] <= 1 else 0.1,
+                    format="%.3f" if s["max"] <= 1 else "%.1f",
+                    key=f"ti_{s['key']}_{pid}_{ep}",
+                )
+            )
+        else:
+            tech[s["key"]] = int(
+                col.number_input(
+                    label,
+                    int(s["min"]),
+                    int(s["max"]),
+                    int(cur),
+                    1,
+                    key=f"ti_{s['key']}_{pid}_{ep}",
+                )
+            )
+    if tech.get("macd_fast", 12) >= tech.get("macd_slow", 26):
+        st.error("The MACD fast average must be shorter than the slow one.")
+    if tech.get("sma_long", 200) <= 50:
+        st.error("The long moving average must be longer than 50 days.")
+    if st.button("Back to the defaults", key=f"ti_reset_{pid}_{ep}"):
+        for s in rows:
+            tech[s["key"]] = s["default"]
+        st.session_state[f"model_epoch_{pid}"] = ep + 1
+        st.rerun()
 
 
 def _versions_tab(model: dict[str, Any]) -> None:

@@ -420,6 +420,34 @@ the ratings start, and the rules that can hold a rating back.
   past perfectly often predicts the future badly. Keep changes few and reasoned.
 - Saving never overwrites: it creates a new version, and you can roll back at any time.
 
+<!-- section: models.indicators | title: Indicator settings -->
+### What you're looking at
+The lengths and thresholds the technical signals are computed with: how many days the RSI looks
+back, the three MACD averages, the long moving average, the "52-week" window, how big a gap or
+a volume spike has to be, and so on. The defaults are the usual textbook settings.
+
+### How to read it
+- Each setting changes only its own signals. For example the RSI length changes the RSI reading
+  and the RSI exit events, nothing else. Signal names stay the same ("RSI" is the RSI at the
+  model's length).
+- Shorter lengths react faster and give more, noisier signals. Longer ones are slower and
+  steadier.
+- A changed setting shows its default next to it. **Back to the defaults** resets them all.
+
+### What to look for
+- Let the optimizer's **deep search** with **Also try indicator settings** suggest changes. It
+  shows what each setting does on past data, one at a time, so you can see whether a change
+  is a real slope or one lucky value.
+- Backtest a new setting before relying on it. Backtests always rebuild the signals with the
+  model's own settings.
+
+### Watch out for
+- Every setting tried is another chance to fit the past by luck. Change few, and prefer a change
+  whose neighbours also do well.
+- The nightly job stores signals with the defaults. A model with other settings recomputes its
+  technical signals from prices whenever it scores, so its pages load a little slower.
+- The stock page's charts always show the default settings.
+
 <!-- section: screener | title: Screener -->
 ### What you're looking at
 Every tracked stock (S&P 500, S&P/TSX 60 and your watchlists) ranked by its score under the
@@ -638,8 +666,15 @@ against fundamental, and how fast old chart, candle, insider and earnings events
 The chosen weighting then joins the other weightings ("Deep search") and goes through the
 same rules search and checks. Every weighting tried counts as a trial, so the deflated Sharpe
 gets stricter. Expect it to fail checks more often: that's the price of a big search, and the
-point of the checks. News isn't searched (it has no history). The indicator settings
-themselves (RSI length and so on) aren't searched yet.
+point of the checks. News isn't searched (it has no history).
+
+Also tick **Also try indicator settings** to search the indicators' own lengths and thresholds
+too (RSI length, MACD lengths, the long moving average, the 52-week window, breakout window,
+gap and volume-spike sizes, and more). Each has a handful of usual choices. They go through the
+same steps as the weights: one at a time (with a chart each, labelled with the actual lengths),
+in the random and guided search, and in the walk-forward. Changed settings are listed first in
+the suggestion. Saving the suggestion saves them with the model (see *Indicator settings* in the
+model editor).
 
 ### Watch out for
 - Every setting tried is another look at the same history. The report counts these tries, and

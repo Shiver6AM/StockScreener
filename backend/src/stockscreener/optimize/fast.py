@@ -16,7 +16,12 @@ rules stay the model's own. News is left out, as everywhere in the optimizer (se
 
 A weighting is a `Point`: knob -> value, where the knobs are
 `split` (technical's share of technical + fundamental), `g:<group>` (group weight),
-`s:<signal>` (signal weight) and `hl:<group>` (an event group's half-life).
+`s:<signal>` (signal weight), `hl:<group>` (an event group's half-life) and, with indicator
+settings (R10b), `ind:<setting>` (which of that setting's options, by index). Each option
+other than the model's own gets its own captured columns, `<column>~ind:<setting>#<index>`,
+for just the signals that setting changes (`technicals.settings.AFFECTS`); a point reads
+those columns instead. Settings change disjoint sets of signals, so options of different
+settings combine exactly.
 """
 
 from dataclasses import dataclass
@@ -29,6 +34,7 @@ import polars as pl
 from stockscreener.scoring.catalog import GROUPS, GroupDef, signals_in_group
 from stockscreener.scoring.config import DEFAULT_HALF_LIFE, ModelConfig
 from stockscreener.scoring.pit import PointInTimeView
+from stockscreener.technicals.settings import AFFECTS, FIELDS, TechnicalSettings
 
 SEARCH_CATS = ("technical", "fundamental")
 HL_FACTORS = (0.5, 1.0, 2.0, 4.0)  # half-lives tried, as multiples of the model's own
@@ -36,6 +42,92 @@ _PREFIXES = {
     "technical": ("trend.", "momentum.", "volatility.", "volume.", "relative.", "range."),
     "fundamental": ("fundamental.", "insider."),
 }
+
+# Options tried for each indicator setting (plus the model's own value, if it isn't one)
+OPTIONS: dict[str, tuple[Any, ...]] = {
+    "rsi_period": (7, 10, 14, 21, 28),
+    "macd": ((8, 17, 9), (12, 26, 9), (19, 39, 9), (24, 52, 18)),
+    "stoch_period": (5, 9, 14, 21),
+    "roc_period": (10, 20, 40, 60),
+    "bb_period": (10, 20, 30, 50),
+    "cmf_period": (10, 20, 40),
+    "obv_period": (10, 20, 40, 60),
+    "rs_period": (21, 63, 126, 252),
+    "sma_long": (100, 150, 200, 250),
+    "range_window": (126, 252, 504),
+    "breakout_window": (10, 20, 55),
+    "gap_pct": (0.01, 0.02, 0.03, 0.05),
+    "volume_spike": (2.0, 2.5, 3.0, 4.0),
+}
+LABELS = {
+    "rsi_period": "RSI length (days)",
+    "macd": "MACD lengths (fast/slow/signal)",
+    "stoch_period": "Stochastic length (days)",
+    "roc_period": "Rate-of-change length (days)",
+    "bb_period": "Bollinger band length (days)",
+    "cmf_period": "Chaikin Money Flow length (days)",
+    "obv_period": "On-balance volume trend (days)",
+    "rs_period": "Relative strength vs market (days)",
+    "sma_long": "Long moving average (days)",
+    "range_window": "High/low range window (days)",
+    "breakout_window": "Breakout window (days)",
+    "gap_pct": "Opening gap size",
+    "volume_spike": "Volume spike (x average)",
+}
+
+
+@dataclass(frozen=True)
+class IndKnob:
+    """One indicator setting's options, in order (so neighbours are one step apart)."""
+
+    name: str  # setting, as in AFFECTS
+    options: tuple[dict[str, Any], ...]  # field updates
+    labels: tuple[str, ...]
+    base: int  # index of the model's own value
+    types: tuple[str, ...]  # signals it changes
+
+    @property
+    def key(self) -> str:
+        return f"ind:{self.name}"
+
+    @property
+    def label(self) -> str:
+        return LABELS[self.name]
+
+
+def _value(st: TechnicalSettings, name: str) -> Any:
+    fields = FIELDS[name]
+    vals = tuple(getattr(st, f) for f in fields)
+    return vals if len(fields) > 1 else vals[0]
+
+
+def _label(v: Any) -> str:
+    if isinstance(v, tuple):
+        return "/".join(str(x) for x in v)
+    if isinstance(v, float) and v < 1:
+        return f"{v:.1%}"
+    return f"{v:g}"
+
+
+def indicator_knobs(config: ModelConfig) -> list[IndKnob]:
+    st = config.technicals
+    out = []
+    for name, opts in OPTIONS.items():
+        own = _value(st, name)
+        vals = sorted({*opts, own}, key=lambda v: v[1] if isinstance(v, tuple) else v)
+        fields = FIELDS[name]
+        options = tuple(
+            dict(zip(fields, v if isinstance(v, tuple) else (v,), strict=True)) for v in vals
+        )
+        out.append(
+            IndKnob(name, options, tuple(_label(v) for v in vals), vals.index(own), AFFECTS[name])
+        )
+    return out
+
+
+def variant_col(col: str, knob: str, index: int) -> str:
+    return f"{col}~{knob}#{index}"
+
 
 CACHE_GROUPS = 160  # group score arrays kept (about 4 MB each on a full S&P 500 run)
 Point = dict[str, float]
@@ -61,12 +153,22 @@ class Layout:
 
     continuous: tuple[str, ...]
     events: tuple[tuple[str, tuple[str, ...], tuple[float, ...]], ...]  # group, signals, hls
+    indicators: tuple[IndKnob, ...] = ()  # R10b: settings whose options are captured too
 
     def half_lives(self, group: str) -> tuple[float, ...]:
         return next(h for g, _, h in self.events if g == group)
 
+    def variants(self, base: TechnicalSettings) -> list[tuple[IndKnob, int, TechnicalSettings]]:
+        """Every option other than the model's own, as full settings."""
+        return [
+            (k, i, base.model_copy(update=opt))
+            for k in self.indicators
+            for i, opt in enumerate(k.options)
+            if i != k.base
+        ]
 
-def layout(config: ModelConfig) -> Layout:
+
+def layout(config: ModelConfig, indicators: bool = False) -> Layout:
     cont: list[str] = []
     events: list[tuple[str, tuple[str, ...], tuple[float, ...]]] = []
     for g in _groups():
@@ -77,21 +179,36 @@ def layout(config: ModelConfig) -> Layout:
             events.append((g.key, types, hls))
         else:
             cont += types
-    return Layout(tuple(cont), tuple(events))
+    ind = tuple(indicator_knobs(config)) if indicators else ()
+    return Layout(tuple(cont), tuple(events), ind)
 
 
-def capture(view: PointInTimeView, config: ModelConfig, lay: Layout) -> dict[str, Any]:
-    """One stock-day's readings, through the point-in-time view only (CLAUDE.md rule 1)."""
+def capture(
+    view: PointInTimeView,
+    config: ModelConfig,
+    lay: Layout,
+    only: frozenset[str] | None = None,
+    suffix: str = "",
+) -> dict[str, Any]:
+    """One stock-day's readings, through the point-in-time view only (CLAUDE.md rule 1).
+    With `only`, just those signals' readings (for an indicator option's own view), with
+    `suffix` added to the column names."""
     out: dict[str, Any] = {}
-    for cat in SEARCH_CATS:
-        out[f"b:{cat}"] = view.has_any_signal(
-            _PREFIXES[cat], timedelta(days=config.freshness.for_category(cat))
-        )
+    if only is None:
+        for cat in SEARCH_CATS:
+            out[f"b:{cat}"] = view.has_any_signal(
+                _PREFIXES[cat], timedelta(days=config.freshness.for_category(cat))
+            )
     for t in lay.continuous:
+        if only is not None and t not in only:
+            continue
         cat = "fundamental" if t.startswith(_PREFIXES["fundamental"]) else "technical"
         obs = view.latest_signal(t, timedelta(days=config.freshness.for_category(cat)))
-        out[f"r:{t}"] = None if obs is None else max(-1.0, min(1.0, obs.score))
-    for _, types, hls in lay.events:
+        out[f"r:{t}{suffix}"] = None if obs is None else max(-1.0, min(1.0, obs.score))
+    for _, all_types, hls in lay.events:
+        types = all_types if only is None else tuple(t for t in all_types if t in only)
+        if not types:
+            continue
         for hl in hls:
             since = view.as_of - timedelta(days=hl * 4)
             sums: dict[str, float] = {}
@@ -101,7 +218,7 @@ def capture(view: PointInTimeView, config: ModelConfig, lay: Layout) -> dict[str
                     0.5 ** (max(age, 0.0) / hl)
                 )
             for t in types:
-                out[hl_col(t, hl)] = max(-1.0, min(1.0, sums.get(t, 0.0)))
+                out[hl_col(t, hl) + suffix] = max(-1.0, min(1.0, sums.get(t, 0.0)))
     return out
 
 
@@ -116,6 +233,8 @@ def point_of(config: ModelConfig) -> Point:
             p[f"s:{e.signal_type}"] = gc.signal_weight(e.signal_type)
         if g.kind == "event":
             p[f"hl:{g.key}"] = base_half_life(config, g)
+    for k in indicator_knobs(config):
+        p[k.key] = float(k.base)
     return p
 
 
@@ -142,6 +261,11 @@ def config_of(base: ModelConfig, point: Point, note: str = "") -> ModelConfig:
                 gc["signals"][e.signal_type] = round(point[k], 4)
         if g.kind == "event" and f"hl:{g.key}" in point:
             gc["half_life_days"] = round(point[f"hl:{g.key}"], 4)
+    tech = dict(data.get("technicals") or {})
+    for ik in indicator_knobs(base):
+        if ik.key in point:
+            tech.update(ik.options[round(point[ik.key])])
+    data["technicals"] = tech
     if note:
         data["description"] = f"{base.description} {note}".strip()[:1000]
     return ModelConfig.model_validate(data)
@@ -169,6 +293,21 @@ class Readings:
             for hl in hls
         }
         self._hl = {g: hls for g, _, hls in lay.events}
+        # indicator options: signal -> its knob, and the option columns
+        self._knob_of = {t: k for k in lay.indicators for t in k.types}
+        self._base_of = {k.key: k.base for k in lay.indicators}
+        for k in lay.indicators:
+            for i in range(len(k.options)):
+                if i == k.base:
+                    continue
+                suf = variant_col("", k.key, i)
+                for t in k.types:
+                    if t in self.cont:
+                        self.cont[t + suf] = arr(f"r:{t}{suf}", None)
+                    for _g, types, hls in lay.events:
+                        if t in types:
+                            for hl in hls:
+                                self.events[(t + suf, hl)] = arr(hl_col(t, hl) + suf, 0.0)
         self._cache: dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray]] = {}
 
     def _hl_of(self, point: Point, group: str) -> float:
@@ -179,6 +318,13 @@ class Readings:
             raise ValueError(f"half-life {hl} for {group} was not captured (have {grid})")
         return best
 
+    def _suffix(self, signal: str, point: Point) -> str:
+        k = self._knob_of.get(signal)
+        if k is None:
+            return ""
+        i = round(point.get(k.key, self._base_of[k.key]))
+        return "" if i == k.base else variant_col("", k.key, i)
+
     def group_score(self, g: GroupDef, point: Point) -> tuple[np.ndarray, np.ndarray] | None:
         """(score, has data) of one group, or None when it has no active signal. Cached:
         when one knob changes, every other group's arrays are reused."""
@@ -188,7 +334,9 @@ class Readings:
             return None
         mean_w = sum(active.values()) / len(active)
         hl = self._hl_of(point, g.key) if g.kind == "event" else 0.0
-        key = (g.key, hl, tuple(sorted((k, round(w / mean_w, 9)) for k, w in active.items())))
+        # each signal's column: the model's own, or an indicator option's
+        col = {t: t + self._suffix(t, point) for t in active}
+        key = (g.key, hl, tuple(sorted((col[k], round(w / mean_w, 9)) for k, w in active.items())))
         hit = self._cache.get(key)
         if hit is not None:
             self._cache[key] = self._cache.pop(key)  # most recently used last
@@ -197,14 +345,14 @@ class Readings:
         if g.kind == "event":
             tot = np.zeros(n)
             for t, w in active.items():
-                tot += self.events[(t, hl)] * (w / mean_w)
+                tot += self.events[(col[t], hl)] * (w / mean_w)
             score = np.clip(tot, -1.0, 1.0)
             has = self.base[g.category]
         else:
             s_num = np.zeros(n)
             s_w = np.zeros(n)
             for t, w in active.items():
-                v = self.cont[t]
+                v = self.cont[col[t]]
                 ok = ~np.isnan(v)
                 s_w += np.where(ok, w, 0.0)
                 s_num += np.where(ok, w * np.nan_to_num(v), 0.0)

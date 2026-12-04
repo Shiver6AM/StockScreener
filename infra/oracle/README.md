@@ -288,6 +288,12 @@ docker compose -f infra/docker-compose.yml --env-file .env exec worker \
 Tick **Deep search of the weights** (or add `--deep`) to also search thousands of weightings
 inside technical and fundamental. It adds roughly 10-30 minutes to a quick run and 30-90
 minutes to a full one, and about 1-2 GB of memory in the worker while it searches.
+Also tick **Also try indicator settings** (or add `--deep-indicators`) to search the
+indicators' lengths and thresholds too (RSI length, MACD, moving average, ...): roughly 10-30
+minutes more, and somewhat more memory.
+
+A model saved with non-default indicator settings scores a little slower (its technical
+signals are recomputed from prices; the nightly job stores the defaults).
 
 ### Analysing a dataset on a Windows PC (optional)
 

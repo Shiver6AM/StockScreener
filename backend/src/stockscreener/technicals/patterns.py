@@ -10,6 +10,7 @@ import polars as pl
 import talib
 
 from stockscreener.technicals.indicators import _np
+from stockscreener.technicals.settings import DEFAULT_SETTINGS, TechnicalSettings
 
 
 @dataclass(frozen=True)
@@ -56,8 +57,8 @@ CANDLESTICKS: dict[str, tuple[str, str]] = {
     "CDLDOJI": ("doji", "Doji"),
 }
 
-GAP_PCT = 0.02
-VOLUME_SPIKE = 2.5
+GAP_PCT = DEFAULT_SETTINGS.gap_pct
+VOLUME_SPIKE = DEFAULT_SETTINGS.volume_spike
 
 EVENT_SCHEMA = {
     "date": pl.Date(),
@@ -83,17 +84,22 @@ def _crossed_above(a: pl.Expr, b: pl.Expr) -> pl.Expr:
     return (a > b) & (a.shift(1) <= b.shift(1))
 
 
-def detect_events(ind: pl.DataFrame) -> pl.DataFrame:
-    """Detect chart events and candlestick patterns. `ind` = compute_indicators() output."""
+def detect_events(
+    ind: pl.DataFrame, settings: TechnicalSettings = DEFAULT_SETTINGS
+) -> pl.DataFrame:
+    """Detect chart events and candlestick patterns. `ind` = compute_indicators() output
+    (with the same settings)."""
     if ind.is_empty():
         return pl.DataFrame(schema=EVENT_SCHEMA)
     df = ind.sort("date")
     close, vol_ratio = pl.col("close"), pl.col("rel_volume_20")
     day_ret = close / close.shift(1) - 1
-    prior_high20 = pl.col("high").shift(1).rolling_max(20, min_samples=20)
-    prior_low20 = pl.col("low").shift(1).rolling_min(20, min_samples=20)
-    prior_max252 = close.shift(1).rolling_max(251, min_samples=251)
-    prior_min252 = close.shift(1).rolling_min(251, min_samples=251)
+    bw, rw = settings.breakout_window, settings.range_window - 1
+    prior_high20 = pl.col("high").shift(1).rolling_max(bw, min_samples=bw)
+    prior_low20 = pl.col("low").shift(1).rolling_min(bw, min_samples=bw)
+    prior_max252 = close.shift(1).rolling_max(rw, min_samples=rw)
+    prior_min252 = close.shift(1).rolling_min(rw, min_samples=rw)
+    gap, spike = settings.gap_pct, settings.volume_spike
     trend_conf = (pl.col("adx_14") / 50).clip(0.2, 1.0).fill_null(0.5)
     vol_conf = (vol_ratio / 3).clip(0.2, 1.0).fill_null(0.5)
 
@@ -105,11 +111,11 @@ def detect_events(ind: pl.DataFrame) -> pl.DataFrame:
         ("new_52w_low", close < prior_min252, -1, pl.lit(0.6)),
         ("breakout_20d", close > prior_high20, 1, vol_conf),
         ("breakdown_20d", close < prior_low20, -1, vol_conf),
-        ("gap_up", pl.col("open") > pl.col("high").shift(1) * (1 + GAP_PCT), 1, vol_conf),
-        ("gap_down", pl.col("open") < pl.col("low").shift(1) * (1 - GAP_PCT), -1, vol_conf),
+        ("gap_up", pl.col("open") > pl.col("high").shift(1) * (1 + gap), 1, vol_conf),
+        ("gap_down", pl.col("open") < pl.col("low").shift(1) * (1 - gap), -1, vol_conf),
         (
             "volume_spike",
-            (vol_ratio >= VOLUME_SPIKE) & (day_ret != 0),
+            (vol_ratio >= spike) & (day_ret != 0),
             pl.when(day_ret > 0).then(1).otherwise(-1),
             (vol_ratio / 5).clip(0.5, 1.0),
         ),

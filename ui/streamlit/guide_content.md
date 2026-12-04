@@ -516,6 +516,9 @@ index (SPY for US stocks, XIU for Canadian ones).
 - **Read the notes at the top.** They flag the usual ways a backtest flatters itself: too few
   trades, stocks missing from the past (*survivorship bias*), news only covering recent months,
   and settings tuned on the same period they're tested on.
+- For the S&P 500, the **Data coverage** tab shows each year's real index members and how many
+  have prices. Companies that left the index often did badly, so years under 95% look better
+  than they were.
 - A strategy that holds cash part of the time should be judged on risk too, not just return.
 - Past results don't predict future ones.
 
@@ -615,8 +618,10 @@ what each stock returned over the following days, weeks and months. From that it
   a final **holdout** that stays unseen until you've settled on a model. Look at the holdout once.
 - Every run and backtest is another try at the same history; the report counts them. The more
   you try, the more likely the best result is luck.
-- Before 2016 the S&P 500 list misses companies that were later removed (survivorship bias), and
-  the TSX 60 has no join/leave history at all.
+- The S&P 500 uses its real past members, including companies that later left (once the
+  membership history has loaded). Check the **Index membership** table in the report: years where
+  fewer than 95% of members have prices are flattered (survivorship bias). The TSX 60 has no
+  join/leave history at all.
 - News signals have little history, so news weights are left alone.
 
 <!-- section: optimizer | title: Optimizer runs -->
@@ -974,8 +979,10 @@ avoids it.
 <!-- term: survivorship_bias | title: Survivorship bias | group: Backtesting | covers: backtest:survivorship -->
 Testing only on companies that still exist (or are still in an index) today. Companies that went
 bankrupt or shrank out of the index are missing from the past, and they're often the ones a model
-would have bought on the way down, so results look better than they really were. The app uses
-published S&P 500 join dates, but can't recover companies that left before it started tracking.
+would have bought on the way down, so results look better than they really were. For the S&P 500
+the app rebuilds the index's real members on every date since 1996 and fetches prices for the
+companies that left (Yahoo, then Tiingo for delisted ones). *Coverage* is the share of a year's
+members with prices: trust years with 95% or more. The TSX 60 still uses today's members.
 
 <!-- term: out_of_sample | title: In-sample, out-of-sample and overfitting | group: Backtesting | covers: backtest:out_of_sample, backtest:walk_forward, backtest:overfitting -->
 *In-sample* data is what you looked at while choosing the settings; *out-of-sample* data is data

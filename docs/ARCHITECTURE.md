@@ -90,7 +90,8 @@ Shared behaviour for all providers: rate limiting (token bucket stored in Redis)
 
 | Data | Primary | Fallback / notes |
 |---|---|---|
-| US daily prices | Tiingo (free tier) | yfinance |
+| US daily prices | yfinance (Tiingo with `TIINGO_DAILY=true`) | yfinance |
+| Former S&P 500 members' prices (R7) | yfinance, then Tiingo free tier | — |
 | TSX daily prices (`.TO`) | yfinance | Alpha Vantage free tier. yfinance is unofficial and may break, so cache aggressively and alert when it fails. |
 | US fundamentals, insider trades, filings | **SEC EDGAR** (company facts XBRL, submissions, Form 4) | n/a |
 | Canadian fundamentals | EDGAR for interlisted companies (40-F/6-K) | yfinance / free-tier vendor for others, with a lower coverage score |
@@ -247,6 +248,8 @@ Python 3.12 · uv · FastAPI · SQLAlchemy 2 + Alembic · Pydantic v2 · Polars 
 - Broker credentials (later) are encrypted at rest. Every order passes through the risk-limit layer.
 
 ## 7a. Phase 1 implementation notes
+
+Past S&P 500 membership (R7, ADR 0011): `providers/index_history.py` (fja05680/sp500 snapshots + Wikipedia changes), `survivorship.py` (runs, ticker changes, coverage per year), `ingestion/membership_history.py` (weekly import into `universe_members` with `source = 'history'`, nightly price backfill for former members, `load_coverage` for reports). Tiingo is used for that backfill; as the daily US source only with `TIINGO_DAILY=true`.
 
 See `docs/decisions/0002-market-data-phase1.md` for the market-data decisions (Yahoo/Tiingo, no Alpha Vantage, Wikipedia membership limits, `securities.market`, signal conventions). Measured on real data: first load of 564 securities × 10 years ≈ 11 minutes (prices 5.5 min, signals 6 min), ~1.4 M price rows, ~2.6 M signal rows, ~800 MB database. Nightly runs are incremental.
 

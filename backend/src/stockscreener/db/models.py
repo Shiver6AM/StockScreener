@@ -81,6 +81,10 @@ class Security(Base):
     # Earliest date daily prices were requested from. When PRICE_HISTORY_YEARS reaches further
     # back, the history is downloaded again once.
     history_from: Mapped[date | None] = mapped_column(Date)
+    # Former index members (R7): when their prices were last looked for, and where
+    # ("yahoo" or "yahoo,tiingo"). Not used for securities the daily jobs track.
+    backfill_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    backfill_tried: Mapped[str | None] = mapped_column(String(32))
 
 
 class UniverseList(Base):
@@ -108,6 +112,9 @@ class UniverseMember(Base):
     )
     valid_from: Mapped[date] = mapped_column(Date)
     valid_to: Mapped[date | None] = mapped_column(Date)
+    # "sync": the weekly list sync; "history": rebuilt from past membership (R7, closed runs
+    # only; replaced on each import)
+    source: Mapped[str] = mapped_column(String(16), default="sync", server_default="sync")
 
 
 class ResourceSample(Base):

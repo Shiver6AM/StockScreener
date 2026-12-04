@@ -9,6 +9,7 @@ from typing import Any
 import polars as pl
 
 from stockscreener.backtest.service import json_safe
+from stockscreener.survivorship import coverage_lines
 
 DISCLAIMER = "Personal research tool, not investment advice."
 MAX_SUMMARY_BYTES = 30_000
@@ -290,6 +291,8 @@ def build_report(
         f"{_fmt(profile.get('first'))} to {_fmt(profile.get('last'))}.",
         "",
     ]
+    if profile.get("membership"):
+        lines += coverage_lines({"history": True, "years": profile["membership"]})
     header = "| Signal | IC | t | Coverage | Validation |"
     sep = "|---|---|---|---|---|"
     for verdict, label in (

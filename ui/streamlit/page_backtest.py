@@ -716,6 +716,26 @@ def _coverage(cov: dict[str, Any]) -> None:
         "Share of scored stock-days where each category had data. Where one is missing, its "
         "weight is shared out to the others (and confidence is lower)."
     )
+    mem = cov.get("membership")
+    if mem:
+        st.markdown("**S&P 500 members per year** (including companies that later left)")
+        st.dataframe(
+            [
+                {
+                    "Year": y["year"],
+                    "Members": y["members"],
+                    "With prices": y["with_prices"],
+                    "Coverage %": None if y["coverage"] is None else round(100 * y["coverage"]),
+                }
+                for y in mem
+            ],
+            hide_index=True,
+            use_container_width=True,
+        )
+        st.caption(
+            "Companies that left the index are often ones that did badly, so years where many "
+            "of them lack prices look better than they were. Trust years with 95% or more."
+        )
 
 
 # --- 3. compare ------------------------------------------------------------------------------

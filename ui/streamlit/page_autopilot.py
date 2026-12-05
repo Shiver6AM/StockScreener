@@ -1,0 +1,312 @@
+"""Autopilot page (ADR 0016): the champion model, why it is trusted and how it weighs things,
+the challengers and their gates, the readiness bar and every decision. Paper only: nothing
+here places a real order."""
+
+from datetime import datetime
+from typing import Any
+
+from charts import build_paper_curve
+from common import DISCLAIMER, call, fmt_pct
+from guide import guide_button
+
+import streamlit as st
+
+STATUS_ICON = {
+    "researching": "🔬",
+    "optimizing": "🎛️",
+    "validated": "✅",
+    "paper": "💼",
+    "promoted": "🏆",
+    "rejected": "❌",
+    "retired": "💤",
+}
+SOURCE = {
+    "tweak": "Fine-tune the champion",
+    "fresh": "Fresh search (every indicator)",
+    "research": "Research, then optimize",
+    "classic": "Classic recipe",
+}
+
+
+def _when(iso: str | None) -> str:
+    if not iso:
+        return ""
+    return datetime.fromisoformat(iso).astimezone().strftime("%b %d %H:%M")
+
+
+def _prob(p: float | None) -> str:
+    return "—" if p is None else f"{p:.0%}"
+
+
+def check_line(c: dict[str, Any]) -> str:
+    """One gate as a line: ✅/❌/❔, the check, and its value."""
+    icon = {True: "✅", False: "❌"}.get(c.get("passed"), "❔")
+    v = c.get("value")
+    val = f" ({v:.3g})" if isinstance(v, int | float) and not isinstance(v, bool) else ""
+    return f"{icon} {c['check']}{val}"
+
+
+def strategy_words(s: dict[str, Any] | None) -> str:
+    if not s:
+        return "—"
+    parts = [f"up to {s.get('max_positions', '?')} stocks"]
+    every = s.get("rebalance_every")
+    if every:
+        parts.append(
+            "looks for new buys every day" if every == 1 else f"new buys every {every} days"
+        )
+    if s.get("stop_loss_pct"):
+        parts.append(f"stop-loss {s['stop_loss_pct']:g}%")
+    if s.get("trailing_stop_pct"):
+        parts.append(f"trailing stop {s['trailing_stop_pct']:g}%")
+    if s.get("max_hold_sessions"):
+        parts.append(f"sells after {s['max_hold_sessions']} days at most")
+    if s.get("entry_ratings"):
+        parts.append("buys on " + " / ".join(s["entry_ratings"]))
+    return "; ".join(parts) + "."
+
+
+def _settings(data: dict[str, Any], models: list[dict[str, Any]]) -> None:
+    s = data["settings"]
+    with st.form("autopilot_settings"):
+        on = st.toggle("Autopilot on", value=s["enabled"])
+        c1, c2 = st.columns(2)
+        ids = [m["id"] for m in models]
+        names = {m["id"]: m["name"] for m in models}
+        start = (
+            c1.selectbox(
+                "Start the champion from",
+                ids,
+                index=ids.index(s["start_profile_id"]) if s["start_profile_id"] in ids else 0,
+                format_func=lambda i: names.get(i, str(i)),
+                help="Only used when the champion is first created.",
+                disabled=bool(s["champion_profile_id"]),
+            )
+            if ids
+            else None
+        )
+        unis = data["universes"]
+        uni = c2.selectbox(
+            "Stocks it may buy",
+            list(unis),
+            index=list(unis).index(s["universe"]),
+            format_func=lambda k: unis[k],
+        )
+        c3, c4, c5 = st.columns(3)
+        ccy = c3.selectbox(
+            "Currency", ["CAD", "USD"], index=["CAD", "USD"].index(s["base_currency"])
+        )
+        cash = c4.number_input(
+            "Paper cash", min_value=1000.0, value=float(s["starting_cash"]), step=5000.0
+        )
+        slots = c5.number_input(
+            "Challengers on paper at once", min_value=1, max_value=5, value=int(s["max_paper"])
+        )
+        c6, c7, c8 = st.columns(3)
+        comm = c6.number_input("Commission per trade", min_value=0.0, value=float(s["commission"]))
+        slip = c7.number_input("Slippage (bps)", min_value=0.0, value=float(s["slippage_bps"]))
+        fx = c8.number_input(
+            "Currency conversion fee %",
+            min_value=0.0,
+            max_value=5.0,
+            value=float(s["fx_fee_pct"]),
+            help="Many Canadian brokers charge about 1.5% to convert CAD and USD.",
+        )
+        st.caption(
+            "Cash, currency and costs apply to accounts Autopilot creates from now on; the "
+            "champion's existing account keeps its own."
+        )
+        if st.form_submit_button("Save", type="primary"):
+            body = {
+                "enabled": on,
+                "universe": uni,
+                "base_currency": ccy,
+                "starting_cash": cash,
+                "commission": comm,
+                "slippage_bps": slip,
+                "fx_fee_pct": fx,
+                "max_paper": int(slots),
+                "start_profile_id": start,
+            }
+            if call(lambda c: c.update_autopilot(body)) is not None:
+                st.rerun()
+
+
+def _champion(ch: dict[str, Any], data: dict[str, Any]) -> None:
+    st.subheader(f"🏆 Champion: {ch['name']} v{ch['version']}")
+    st.caption(f"Since {_when(ch['since'])}" + (f" · {ch['note']}" if ch.get("note") else ""))
+    idx = ch["index"]
+    m = st.columns(5)
+    m[0].metric("Paper return", fmt_pct(ch["return_pct"]))
+    m[1].metric(f"{idx} same period", fmt_pct(ch["index_return_pct"]))
+    m[2].metric("Chance it beats the index", _prob(ch["prob_vs_index"]))
+    m[3].metric("Worst drop", fmt_pct(ch["max_drawdown_pct"]))
+    m[4].metric("Closed trades", ch["closed_trades"])
+    perf = ch["performance"]
+    if perf["curve"]:
+        ccy = data["settings"]["base_currency"]
+        st.plotly_chart(build_paper_curve(perf["curve"], perf["benchmarks"], ccy), width="stretch")
+    else:
+        st.info(
+            "The champion's paper account has no trading days yet. It starts after the next "
+            "nightly scores."
+        )
+
+    left, right = st.columns(2)
+    with left:
+        st.markdown("#### Why trust it")
+        promoted = ch.get("promoted_from")
+        if promoted:
+            st.markdown(f"Promoted from challenger #{promoted['id']} ({promoted['label']}).")
+            for g in promoted.get("gates") or []:
+                st.markdown(check_line(g))
+            p = promoted.get("paper") or {}
+            if p:
+                st.markdown(
+                    f"Then on paper for {p.get('sessions')} sessions: "
+                    f"{fmt_pct(p.get('return_pct'))} vs the old champion's "
+                    f"{fmt_pct(p.get('champion_return_pct'))} and the index's "
+                    f"{fmt_pct(p.get('index_return_pct'))}; chance it was better than the old "
+                    f"champion {_prob(p.get('prob_vs_champion'))}."
+                )
+        else:
+            r = data["rules"]
+            st.markdown(
+                "This is still the model you started with: **it hasn't earned its place yet**. "
+                "A challenger replaces it only after passing every backtest check on years the "
+                f"search never saw, then trading on paper for at least {r['min_paper_sessions']} "
+                f"sessions and beating it with {r['promote_vs_champion']:.0%} probability (and "
+                f"the index with {r['promote_vs_index']:.0%})."
+            )
+    with right:
+        st.markdown("#### How it weighs things")
+        for line in ch["sentences"]:
+            st.markdown(f"- {line}")
+        if ch["untested_share"] > 0:
+            st.caption(
+                f"News and social make up {ch['untested_share']:.0%} of the score. They have no "
+                "history to backtest, so Autopilot keeps them at "
+                f"{data['rules']['untested_cap']:.0%} or less and judges them on paper."
+            )
+        st.markdown(f"**Trading rules:** {strategy_words(ch.get('strategy'))}")
+        w = ch["weights"]
+        with st.expander("Biggest groups and signals"):
+            st.dataframe(
+                [
+                    {"Group": g["label"], "Share of the score": f"{g['share']:.1%}"}
+                    for g in w["groups"]
+                ],
+                hide_index=True,
+                width="stretch",
+            )
+            st.dataframe(
+                [
+                    {"Signal": s["label"], "Share of the score": f"{s['share']:.1%}"}
+                    for s in w["signals"]
+                ],
+                hide_index=True,
+                width="stretch",
+            )
+
+    st.markdown("#### Ready for real money?")
+    ready = ch["readiness"]
+    done = sum(1 for r in ready if r.get("passed") is True)
+    st.progress(done / len(ready), text=f"{done} of {len(ready)}")
+    for r in ready:
+        icon = {True: "✅", False: "⬜"}.get(r.get("passed"), "❔")
+        st.markdown(f"{icon} {r['check']}")
+    st.caption(
+        "Trading often inside a TFSA can lead the CRA to treat it as a business and tax the "
+        "gains. Autopilot prefers few trades, but check before trading real money."
+    )
+
+
+def _leaderboard(cands: list[dict[str, Any]]) -> None:
+    st.subheader("Challengers")
+    if not cands:
+        st.caption("None yet. Autopilot starts one experiment a night.")
+        return
+    rows = []
+    for c in cands:
+        p = c.get("paper") or {}
+        rows.append(
+            {
+                "#": c["id"],
+                "Status": f"{STATUS_ICON.get(c['status'], '')} {c['status_words']}",
+                "Idea": c["label"],
+                "Backtest vs index (%/yr)": c["score"],
+                "Paper sessions": p.get("sessions"),
+                "Paper return %": p.get("return_pct"),
+                "Beats champion": _prob(p.get("prob_vs_champion")) if p else None,
+                "Why": c.get("reason") or "",
+            }
+        )
+    st.dataframe(rows, hide_index=True, width="stretch")
+    pick = st.selectbox(
+        "Details",
+        [c["id"] for c in cands],
+        format_func=lambda i: next(f"#{c['id']} {c['label']}" for c in cands if c["id"] == i),
+    )
+    c = next(x for x in cands if x["id"] == pick)
+    st.markdown(
+        f"**Source:** {SOURCE.get(c['source'], c['source'])} · started {_when(c['created_at'])}"
+    )
+    for g in c.get("gates") or []:
+        st.markdown(check_line(g))
+    if c.get("paper"):
+        for reason in c["paper"].get("reasons", []):
+            st.markdown(f"- {reason}")
+    links = []
+    if c.get("optimizer_run_id"):
+        links.append(f"optimizer run #{c['optimizer_run_id']}")
+    if c.get("research_run_id"):
+        links.append(f"research run #{c['research_run_id']}")
+    if c.get("paper_account_id"):
+        links.append(f"paper account #{c['paper_account_id']}")
+    if links:
+        st.caption("See " + ", ".join(links) + " on their pages.")
+
+
+def autopilot_page() -> None:
+    st.title("Autopilot")
+    guide_button("autopilot")
+    st.caption(
+        "Keeps testing new versions of the model, runs the promising ones on paper, and switches "
+        "to a better one only when it has earned it. Paper money only."
+    )
+    data = call(lambda c: c.autopilot())
+    if data is None:
+        return
+    models = call(lambda c: c.models()) or []
+    s = data["settings"]
+    with st.expander("Settings", expanded=not s["enabled"]):
+        _settings(data, models)
+    if s.get("last_error"):
+        st.warning(f"Last run failed: {s['last_error']}")
+    if s["enabled"]:
+        c1, c2 = st.columns([1, 3])
+        if c1.button("Run a step now") and call(lambda c: c.run_autopilot()) is not None:
+            st.rerun()
+        c2.caption(
+            f"Last step: {_when(s['last_tick_at']) or 'not yet'} · "
+            "runs every night after paper trading"
+        )
+    for r in data.get("running") or []:
+        st.progress(
+            r.get("progress") or 0.0, text=f"Running: {r['name']} · {r.get('stage') or r['status']}"
+        )
+    if data.get("champion"):
+        _champion(data["champion"], data)
+    elif s["enabled"]:
+        st.info("The champion is being set up.")
+    else:
+        st.info("Switch Autopilot on in Settings to create the champion and start experimenting.")
+    _leaderboard(data.get("candidates") or [])
+    st.subheader("Decision log")
+    log = data.get("log") or []
+    if log:
+        for e in log[:40]:
+            st.markdown(f"`{_when(e['at'])}` {e['message']}")
+    else:
+        st.caption("Nothing yet.")
+    st.caption(DISCLAIMER)

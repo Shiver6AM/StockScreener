@@ -310,7 +310,7 @@ async def history(
 ) -> list[dict[str, Any]]:
     stmt = select(AlertEvent).where(AlertEvent.user_id == user.id)
     if not include_briefings:
-        stmt = stmt.where(AlertEvent.kind != "briefing")
+        stmt = stmt.where(AlertEvent.kind.not_in(["briefing", "autopilot"]))
     rows = (await db.scalars(stmt.order_by(AlertEvent.created_at.desc()).limit(limit))).all()
     return [
         {

@@ -472,9 +472,36 @@ async def paper_trading(ctx: dict[str, Any]) -> dict[str, Any]:
         if isinstance(errors, dict):
             for aid, err in list(errors.items())[:20]:
                 job.warn(f"paper account {aid}: {err}")
-    # Rating-change, score and paper-fill alerts right away
+    # Autopilot judges challengers on today's paper results, then alerts go out right away
     if ctx.get("redis") is not None:
-        await ctx["redis"].enqueue_job("evaluate_alerts")
+        await ctx["redis"].enqueue_job("autopilot_tick")
+    return job.details
+
+
+async def autopilot_tick(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Autopilot (ADR 0016): move challengers through the gates, start the next experiment,
+    queue the daily/weekly/monthly summaries."""
+    from stockscreener.autopilot.service import run_autopilot
+
+    redis = ctx.get("redis")
+
+    async def enqueue(job: str, *args: object) -> bool:
+        if redis is None:  # run from the CLI: queue through the API's connection
+            from stockscreener.api.queue import enqueue as queue
+
+            return await queue(job, *args)
+        await redis.enqueue_job(job, *args)
+        return True
+
+    async with track_job("autopilot_tick") as job, get_sessionmaker()() as db:
+        res = await run_autopilot(db, enqueue)
+        errors = res.pop("errors", {})
+        job.details.update({"users": res.get("users", 0)})
+        if isinstance(errors, dict):
+            for uid, err in list(errors.items())[:20]:
+                job.warn(f"user {uid}: {err}")
+    if redis is not None:
+        await redis.enqueue_job("evaluate_alerts")
     return job.details
 
 

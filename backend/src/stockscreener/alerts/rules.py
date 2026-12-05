@@ -183,6 +183,7 @@ EMOJI = {
     "pump_warning": "⚠️",
     "earnings_soon": "📅",
     "briefing": "☀️",
+    "autopilot": "🤖",
     "test": "✅",
 }
 

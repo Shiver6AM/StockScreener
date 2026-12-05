@@ -184,6 +184,12 @@ def data_paper() -> None:
     _run_job("paper_trading")
 
 
+@data_app.command("autopilot")
+def data_autopilot() -> None:
+    """Autopilot now: judge challengers, start the next experiment, queue summaries."""
+    _run_job("autopilot_tick")
+
+
 @data_app.command("scores")
 def data_scores() -> None:
     """Store every active model's scores for tracked securities (screener)."""

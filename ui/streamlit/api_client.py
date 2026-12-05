@@ -252,6 +252,19 @@ class ApiClient:
         result: dict[str, Any] = self._request("GET", "/alerts/briefing", params=params)
         return result
 
+    # --- Autopilot (ADR 0016) -----------------------------------------------------------
+    def autopilot(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/autopilot")
+        return result
+
+    def update_autopilot(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("PUT", "/autopilot/settings", json=body)
+        return result
+
+    def run_autopilot(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/autopilot/run")
+        return result
+
     # --- paper trading (Phase 7) --------------------------------------------------------
     def paper_accounts(self) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = self._request("GET", "/paper/accounts")

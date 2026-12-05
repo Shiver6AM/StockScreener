@@ -121,8 +121,9 @@
 
 ## Autopilot (self-improving champion/challenger) *(approved 2026-12-05; see docs/AUTOPILOT.md, ADR 0016)*
 
-- [ ] A1: orchestrator (`autopilot_tick`), candidates + gates + challenger paper accounts,
+- [x] A1: orchestrator (`autopilot_tick`), candidates + gates + challenger paper accounts,
   promotion with the luck test, news/social cap, Discord daily/weekly/monthly, Autopilot page
+  — 2026-12-05
 - [ ] A2: risk overlays (bad-market cash rule, per-stock/sector caps, cost-aware trades,
   TFSA dividend withholding) in backtests, paper and the optimizer grid
 - [ ] A3: ML challengers (gradient-boosted ranker as a model kind, nightly scores, explanations)

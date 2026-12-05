@@ -13,6 +13,7 @@ from arq.connections import RedisSettings
 from stockscreener.config import get_settings
 from stockscreener.workers.jobs import (
     analyst_snapshots,
+    autopilot_tick,
     backfill_security,
     backtest_job,
     bootstrap,
@@ -85,6 +86,7 @@ class WorkerSettings:
         score_universe_job,
         evaluate_alerts,
         paper_trading,
+        autopilot_tick,
         func(backtest_job, timeout=6 * 3600),
         func(research_job, timeout=12 * 3600),
         func(optimizer_job, timeout=24 * 3600),
@@ -116,6 +118,9 @@ class WorkerSettings:
         # Paper trading (also queued right after the scores); this catches up after a miss
         cron(paper_trading, weekday=WEEKDAYS, hour=23, minute=5, timeout=1800),
         cron(paper_trading, weekday=5, hour=12, minute=35, timeout=1800),
+        # Autopilot: also queued after paper trading; these catch weekends and missed nights
+        cron(autopilot_tick, hour=23, minute=40, timeout=1800),
+        cron(autopilot_tick, weekday=5, hour=13, minute=5, timeout=1800),
         # Analyst/short-interest snapshots, after the scores (Yahoo, ~5 s per stock)
         cron(analyst_snapshots, weekday=WEEKDAYS, hour=22, minute=20, timeout=3 * 3600),
     ]

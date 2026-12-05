@@ -1,0 +1,168 @@
+"""Autopilot's pure parts: gates, the luck test, what to try next, explanations, summaries."""
+
+from datetime import date, datetime, timedelta
+
+import pytest
+
+from stockscreener.autopilot import explain, gates, plan
+from stockscreener.autopilot.summary import Standing, SummaryData, build
+from stockscreener.scoring.catalog import GROUPS
+from stockscreener.scoring.config import swing_default
+from stockscreener.scoring.pit import TORONTO
+
+
+def _summary(**over: object) -> dict[str, object]:
+    acc = [{"check": f"c{i}", "passed": True, "value": 1} for i in range(8)]
+    s: dict[str, object] = {
+        "acceptance": acc,
+        "checks": {"validation": {"max_drawdown": -18.0, "excess_cagr": 3.2, "sharpe": 1.1}},
+        "spec": {"max_stocks": None},
+        "trials_total": 900,
+    }
+    s.update(over)
+    return s
+
+
+def test_validation_gate_passes_and_fails() -> None:
+    g = gates.validation_gate(_summary())
+    assert g.passed and g.score == 3.2 and g.metrics["trials_total"] == 900
+    assert len(g.checks) == 10
+    deep = gates.validation_gate(_summary(checks={"validation": {"max_drawdown": -31.0}}))
+    assert not deep.passed
+    assert deep.checks[-2]["passed"] is False
+    trial = gates.validation_gate(_summary(spec={"max_stocks": 40}))
+    assert not trial.passed
+    acc = [{"check": "x", "passed": None, "value": None}]
+    assert not gates.validation_gate(_summary(acceptance=acc)).passed  # unknown = fail
+
+
+def test_cap_untested() -> None:
+    cfg = swing_default()  # technical .55, fundamental .15, news .30, social .10
+    capped, changed = gates.cap_untested(cfg)
+    assert changed
+    assert gates.untested_share(capped) == pytest.approx(0.10, abs=1e-3)
+    # news and social keep their ratio; tested categories don't move
+    assert capped.category_weight("news") / capped.category_weight("social") == pytest.approx(
+        3.0, rel=1e-2
+    )
+    assert capped.category_weight("technical") == cfg.category_weight("technical")
+    again, changed2 = gates.cap_untested(capped)
+    assert not changed2 and again is capped
+
+
+def test_prob_better_is_repeatable_and_sensible() -> None:
+    up = [0.002 + (0.01 if i % 2 else -0.01) for i in range(100)]
+    down = [-x for x in up]
+    assert gates.prob_better(up) == gates.prob_better(up)
+    p_up, p_down = gates.prob_better(up), gates.prob_better(down)
+    assert p_up is not None and p_up > 0.9
+    assert p_down is not None and p_down < 0.1
+    assert gates.prob_better([0.0] * 50) == 0.5  # a tie is a coin flip, not a loss
+    assert gates.prob_better([0.01] * 5) is None  # too short
+
+
+def _series(start: date, n: int, daily: float, v0: float = 100.0) -> list[tuple[date, float]]:
+    out, v = [], v0
+    for i in range(n):
+        out.append((start + timedelta(days=i), v))
+        v *= 1 + daily + (0.004 if i % 2 else -0.004)
+    return out
+
+
+def test_paper_verdict_waits_promotes_rejects() -> None:
+    d0 = date(2027, 1, 1)
+    champ = _series(d0, 100, 0.0002)
+    idx = _series(d0, 100, 0.0001)
+    good = _series(d0, 100, 0.002)
+    bad = _series(d0, 100, -0.002)
+    early = gates.paper_verdict(good[:30], champ, idx, 10, d0 + timedelta(days=200))
+    assert early.decision == "wait" and "30 of 63" in early.reasons[0]
+    win = gates.paper_verdict(good, champ, idx, 10, d0 + timedelta(days=200))
+    assert win.decision == "promote", win.reasons
+    few = gates.paper_verdict(good, champ, idx, 2, d0 + timedelta(days=200))
+    assert few.decision == "wait" and "closed trades" in few.reasons[-1]
+    lose = gates.paper_verdict(bad, champ, idx, 10, d0 + timedelta(days=200))
+    assert lose.decision == "reject"
+    crash = [(d, v * (0.6 if i > 20 else 1)) for i, (d, v) in enumerate(good[:40])]
+    assert gates.paper_verdict(crash, champ, idx, 10, d0 + timedelta(days=200)).decision == "reject"
+
+
+def test_paper_verdict_retires_after_a_year_without_result() -> None:
+    d0 = date(2027, 1, 1)
+    flat = _series(d0, 300, 0.0003)
+    v = gates.paper_verdict(flat, flat, flat, 50, d0 + timedelta(days=400))
+    assert v.decision == "retire"
+
+
+def test_readiness() -> None:
+    r = gates.readiness(130, 31, 0.85, 4.0, 6.0)
+    assert all(x["passed"] for x in r)
+    r = gates.readiness(20, 3, None, None, None)
+    assert [x["passed"] for x in r] == [False, False, False, None]
+    assert gates.readiness(130, 31, 0.85, -8.0, 6.0)[3]["passed"] is False
+
+
+def test_next_experiment_rotates_and_respects_weeknights() -> None:
+    weeknight = datetime(2026, 12, 8, 23, 40, tzinfo=TORONTO)  # Tuesday
+    weekend = datetime(2026, 12, 12, 13, 5, tzinfo=TORONTO)  # Saturday
+    assert plan.next_experiment([], weeknight) == plan.Experiment("tweak", "quick", False)
+    assert plan.next_experiment(["tweak"], weeknight).source == "fresh"
+    assert plan.next_experiment(["tweak", "fresh"], weeknight).source == "classic"  # no research
+    e = plan.next_experiment(["tweak", "fresh"], weekend)
+    assert e == plan.Experiment("research", "full", True)
+    assert plan.next_experiment(["classic"], weeknight).source == "tweak"
+    assert plan.is_weekend(datetime(2026, 12, 11, 19, 0, tzinfo=TORONTO))  # Friday evening
+
+
+def test_classic_recipes_switch_off_unnamed_groups() -> None:
+    base = swing_default()
+    names = [n for n, _ in plan.classic_recipes(base)]
+    assert names == ["Momentum", "Quality and value", "Trend following"]
+    _, mom = plan.classic_pick(base, 0)
+    assert mom.category_weight("fundamental") == 0 and mom.category_weight("news") == 0
+    assert mom.group("technical", "longmom").weight == 2.0
+    assert mom.group("technical", "candles").weight == 0
+    assert all(g.key in mom.categories[g.category].groups for g in GROUPS)
+    assert plan.classic_pick(base, 4)[0] == "Quality and value"
+
+
+def test_explain_weights() -> None:
+    w = explain.weights(swing_default())
+    assert sum(c["share"] for c in w["categories"]) == pytest.approx(1.0, abs=1e-3)
+    assert w["groups"][0]["share"] >= w["groups"][-1]["share"]
+    assert w["switched_on"] > 10
+    s = explain.sentences(swing_default())
+    assert s[0].startswith("Score made of technical")
+    assert any("Buy at a score of 58" in x for x in s)
+
+
+def test_summary_text() -> None:
+    d = SummaryData(
+        period="weekly",
+        label="2026-W50",
+        champion="Autopilot v2",
+        currency="CAD",
+        index_symbol="SPY",
+        ret_period=1.2,
+        ret_since=4.0,
+        index_period=0.5,
+        index_since=5.0,
+        trades_period=3,
+        holdings=9,
+        drawdown=-6.1,
+        challengers=[
+            Standing("#4 Fresh search", "paper trading", "20 of 63 paper sessions so far.")
+        ],
+        events=["#5 started: Classic recipe: Momentum"],
+        running="Autopilot #5 (Searching)",
+        readiness=gates.readiness(20, 3, None, None, None),
+        weights=["Score made of technical 70%."],
+    )
+    title, body = build(d)
+    assert title == "Autopilot weekly 2026-W50"
+    assert "ahead of the index by 0.70 pts" in body and "behind the index by 1.00 pts" in body
+    assert "Ready for real money? 0/4" in body and "How the champion" not in body
+    daily = build(SummaryData(**{**d.__dict__, "period": "daily"}))[1]
+    assert "Ready for real money" not in daily and "Today:" in daily
+    monthly = build(SummaryData(**{**d.__dict__, "period": "monthly"}))[1]
+    assert "How the champion weighs things" in monthly

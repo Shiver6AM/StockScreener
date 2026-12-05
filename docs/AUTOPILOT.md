@@ -159,7 +159,7 @@ The Autopilot page shows:
 
 | Stage | What | Status |
 |---|---|---|
-| **A1** | Orchestrator, champion/challenger table, gates, challenger paper accounts, promotion with the luck test, news/social cap, Discord summaries, Autopilot page | in progress |
+| **A1** | Orchestrator, champion/challenger table, gates, challenger paper accounts, promotion with the luck test, news/social cap, Discord summaries, Autopilot page | built 2026-12-05 |
 | **A2** | Risk overlays in backtests, paper and the optimizer grid: bad-market cash rule (index below its 200-day average → no new buys and half the stocks sold), per-stock and per-sector caps, cost-aware trades, TFSA costs (15% withholding on US dividends). Needs look-ahead tests. | planned |
 | **A3** | ML challengers: a gradient-boosted ranker as its own model kind, scored nightly, backtested from its score series, with feature-importance explanations | planned |
 | **A4** | Smaller companies: S&P 600 (Wikipedia), then a Canadian small-cap list from a source whose terms allow it, with a survivorship discount where past members are missing | planned |

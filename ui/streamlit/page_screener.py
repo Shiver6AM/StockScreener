@@ -10,6 +10,7 @@ UNIVERSES = {
     "all": "Everything tracked",
     "sp500": "S&P 500",
     "tsx60": "S&P/TSX 60",
+    "tsxcomp": "S&P/TSX Composite",
     "watchlist": "My watchlists",
 }
 

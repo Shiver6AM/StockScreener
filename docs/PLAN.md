@@ -195,6 +195,14 @@ Plan and research in `docs/MODEL_OPTIMIZATION.md`. Pieces need approval one by o
   (ADR 0011) — 2026-12-05
 - [ ] R3, R6, R9: not approved yet
 
+### B5. Stock search and more TSX stocks *(requested 2026-12-04, built 2026-12-05)*
+
+- [x] Find a stock by company name or ticker (Yahoo search, US exchanges + TSX), confirm the
+  listing, add it to a watchlist; adding fetches prices, signals, fundamentals, earnings, news
+  and scores (`/securities/lookup`, `ui/streamlit/finder.py`, fuller `backfill_security`)
+- [x] S&P/TSX Composite (~220 stocks) tracked daily and offered in the screener, backtests,
+  research and the optimizer (today's members only: no join/leave history)
+
 ## Working agreements
 
 - Small PRs/commits per task, with tests. Update docs when behaviour changes.

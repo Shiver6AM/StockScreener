@@ -315,6 +315,28 @@ async def ingest_news(
     return report
 
 
+async def ingest_security_news(
+    db: AsyncSession,
+    sec: Security,
+    yahoo: YahooNewsFetcher | None = None,
+    model: SentimentModel | None = None,
+) -> NewsReport:
+    """Recent Yahoo news for one stock (e.g. just added), if the per-stock source is on."""
+    yahoo = yahoo or YahooNewsFetcher()
+    model = model or get_model(get_settings().news_sentiment_model)
+    report = NewsReport(sentiment_model=model.name)
+    await ensure_default_sources(db)
+    src = await db.scalar(
+        select(NewsSource).where(NewsSource.kind == "yahoo_ticker", NewsSource.enabled.is_(True))
+    )
+    if src is None:
+        return report
+    items = await yahoo.fetch(sec.symbol, Market(sec.market))
+    await store_items(db, src, items, Linker(await _candidates(db)), model, report)
+    await db.commit()
+    return report
+
+
 async def securities_with_recent_news(db: AsyncSession, days: int = 15) -> set[int]:
     since = datetime.now(UTC) - timedelta(days=days)
     rows = await db.scalars(

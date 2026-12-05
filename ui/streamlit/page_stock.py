@@ -2,6 +2,7 @@
 
 from charts import build_chart
 from common import call, fmt_num, fmt_pct, open_stock, profile_picker
+from finder import add_to_a_watchlist, find_stock
 from guide import chart_insights, guide_button, signal_insights
 from page_fundamentals import earnings_section, fundamentals_section, insiders_section
 from page_news import news_section
@@ -41,23 +42,48 @@ def stock_page() -> None:
     with st.form("lookup"):
         c1, c2 = st.columns([4, 1])
         typed = c1.text_input(
-            "Ticker",
+            "Stock",
             value=symbol or "",
-            placeholder="e.g. AAPL or RY.TO",
+            placeholder="Ticker or company name, e.g. AAPL, RY.TO, Shopify",
             label_visibility="collapsed",
         )
         if c2.form_submit_button("Show", use_container_width=True) and typed:
-            symbol = typed.strip().upper()
-            open_stock(symbol)
+            text = typed.strip()
+            known = call(lambda c: c.search(text)) or []
+            exact = [s for s in known if s["symbol"].upper() == text.upper()]
+            if exact:
+                st.session_state.pop("stock_query", None)
+                open_stock(exact[0]["symbol"])
+                symbol = exact[0]["symbol"]
+            else:  # a name, or a ticker the app doesn't have: search for it
+                st.session_state["stock_query"] = text
+                st.session_state.pop("symbol", None)
+                st.query_params.pop("symbol", None)
+                symbol = None
+    query = st.session_state.get("stock_query")
+    if query and not symbol:
+        hit = find_stock("stock_find", query=query)
+        if hit and hit.get("tracked"):
+            if st.button(f"Open {hit['symbol']}", type="primary"):
+                st.session_state.pop("stock_query", None)
+                open_stock(hit["symbol"])
+                st.rerun()
+        elif hit:
+            st.caption(
+                f"The app doesn't have data for {hit['symbol']} yet. Add it to a watchlist and "
+                "it fetches prices, fundamentals, earnings and news, then keeps them updated."
+            )
+            add_to_a_watchlist(hit, "stock_add")
+        return
     if not symbol:
-        st.info("Enter a ticker, or open one from your watchlist.")
+        st.info("Enter a ticker or company name, or open a stock from your watchlist.")
         return
 
     info = call(lambda c: c.security(symbol))
     if not info:
         st.caption(
-            "Only tracked stocks have data: the S&P 500, S&P/TSX 60 and anything on "
-            "a watchlist. Add it to your watchlist to start tracking it."
+            "Only tracked stocks have data: the S&P 500, the S&P/TSX Composite and anything "
+            "on a watchlist. Search for it by name above to add it."
         )
         return
     st.title(f"{info['symbol']} · {info['name']}")

@@ -4,16 +4,25 @@ from datetime import date, timedelta
 from typing import Annotated, Any
 
 import polars as pl
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 
 from stockscreener.api.deps import CurrentUser, DbSession
-from stockscreener.db.models import PriceBar, Security, Signal, UniverseList, UniverseMember
+from stockscreener.db.models import (
+    PriceBar,
+    Security,
+    Signal,
+    UniverseList,
+    UniverseMember,
+    WatchlistItem,
+)
 from stockscreener.ingestion.signals import benchmark_bars
 from stockscreener.markets import Market, SymbolError, display_symbol
 from stockscreener.prices import load_bars, with_adjusted_close
-from stockscreener.securities import find_security
+from stockscreener.providers.base import ProviderError
+from stockscreener.providers.search import SearchHit, YahooSearch
+from stockscreener.securities import TRACKED_LISTS, find_security
 from stockscreener.technicals.indicators import INDICATORS, compute_indicators
 from stockscreener.technicals.patterns import (
     detect_events,
@@ -78,6 +87,97 @@ async def search(
         .limit(20)
     )
     return [to_out(s) for s in await db.scalars(stmt)]
+
+
+class LookupHit(BaseModel):
+    symbol: str  # display form, e.g. RY.TO
+    name: str
+    market: str
+    exchange: str | None
+    kind: str | None  # "stock" / "ETF"
+    sector: str | None
+    tracked: bool  # covered by the daily jobs (a tracked list or any watchlist)
+    lists: list[str]  # current index lists
+
+
+class LookupOut(BaseModel):
+    results: list[LookupHit]
+    warning: str | None = None
+
+
+_search = YahooSearch()
+
+
+def get_search() -> YahooSearch:
+    return _search
+
+
+SearchDep = Annotated[YahooSearch, Depends(get_search)]
+
+
+@router.get("/lookup")
+async def lookup(
+    db: DbSession,
+    _user: CurrentUser,
+    finder: SearchDep,
+    q: Annotated[str, Query(min_length=1, max_length=60)],
+) -> LookupOut:
+    """Find a stock by ticker or company name, on US exchanges and the TSX: what the app
+    already has, plus what Yahoo Finance finds. Picking one and adding it to a watchlist
+    fetches its data."""
+    warning = None
+    try:
+        hits = await finder.search(q.strip(), limit=10)
+    except ProviderError as exc:
+        hits = []
+        warning = f"Online search isn't available right now ({exc}); showing stocks the app has."
+    local = (await search(db, _user, q))[:10]
+    keys = [(h.symbol, h.market.value) for h in hits]
+    for s in local:
+        sym, mkt = s.symbol.removesuffix(".TO"), s.market
+        if (sym, mkt) not in keys:
+            keys.append((sym, mkt))
+    wanted = set(keys)
+    candidates = await db.scalars(
+        select(Security).where(Security.symbol.in_({sym for sym, _ in keys}))
+    )
+    known = {(s.symbol, s.market): s for s in candidates if (s.symbol, s.market) in wanted}
+    ids = [s.id for s in known.values()]
+    today = date.today()
+    lists: dict[int, list[str]] = {}
+    on_watchlists = select(WatchlistItem.security_id).where(WatchlistItem.security_id.in_(ids))
+    tracked: set[int] = set(await db.scalars(on_watchlists))
+    for sid, name, slug in (
+        await db.execute(
+            select(UniverseMember.security_id, UniverseList.name, UniverseList.slug)
+            .join(UniverseList, UniverseList.id == UniverseMember.list_id)
+            .where(
+                UniverseMember.security_id.in_(ids),
+                or_(UniverseMember.valid_to.is_(None), UniverseMember.valid_to > today),
+            )
+        )
+    ).all():
+        if slug != "benchmarks":
+            lists.setdefault(sid, []).append(name)
+        if slug in TRACKED_LISTS:
+            tracked.add(sid)
+    by_hit: dict[tuple[str, str], SearchHit] = {(h.symbol, h.market.value): h for h in hits}
+    out = []
+    for sym, mkt in keys:
+        sec, hit = known.get((sym, mkt)), by_hit.get((sym, mkt))
+        out.append(
+            LookupHit(
+                symbol=display_symbol(sym, mkt),
+                name=hit.name if hit else sec.name if sec else sym,
+                market=mkt,
+                exchange=hit.exchange if hit else None,
+                kind=hit.kind if hit else None,
+                sector=(hit.sector if hit else None) or (sec.sector if sec else None),
+                tracked=bool(sec and sec.id in tracked),
+                lists=sorted(lists.get(sec.id, [])) if sec else [],
+            )
+        )
+    return LookupOut(results=out, warning=warning)
 
 
 @router.get("/{symbol}")

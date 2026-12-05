@@ -1,0 +1,231 @@
+{
+ "_note": "Recorded from Yahoo Finance search (yfinance Search.quotes), trimmed to the fields the app reads.",
+ "shopify": [
+  {
+   "symbol": "SHOP",
+   "shortname": "Shopify Inc.",
+   "longname": "Shopify Inc.",
+   "exchange": "NMS",
+   "exchDisp": "NASDAQ",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Technology",
+   "industry": "Software\u2014Application"
+  },
+  {
+   "symbol": "SHOP.TO",
+   "shortname": "SHOPIFY INC",
+   "longname": "Shopify Inc.",
+   "exchange": "TOR",
+   "exchDisp": "Toronto",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Technology",
+   "industry": "Software\u2014Application"
+  },
+  {
+   "symbol": "SHPD.TO",
+   "shortname": "SAVVYSHORT -2X SHOPIFY ETF",
+   "longname": "SavvyShort (-2X) Shopify ETF",
+   "exchange": "TOR",
+   "exchDisp": "Toronto",
+   "quoteType": "ETF",
+   "typeDisp": "ETF",
+   "sector": null,
+   "industry": null
+  },
+  {
+   "symbol": "SHPE.TO",
+   "shortname": "HARVEST SHOPIFY ENH HIGH INCOME",
+   "longname": "Harvest Shopify Enhanced High Income Shares ETF",
+   "exchange": "TOR",
+   "exchDisp": "Toronto",
+   "quoteType": "ETF",
+   "typeDisp": "ETF",
+   "sector": null,
+   "industry": null
+  },
+  {
+   "symbol": "SHHI.TO",
+   "shortname": "NINEPOINT SHOPIFY HIGHSHARES ET",
+   "longname": "Ninepoint Shopify Highshares ETF",
+   "exchange": "TOR",
+   "exchDisp": "Toronto",
+   "quoteType": "ETF",
+   "typeDisp": "ETF",
+   "sector": null,
+   "industry": null
+  }
+ ],
+ "royal bank": [
+  {
+   "symbol": "RY.TO",
+   "shortname": "ROYAL BANK OF CANADA",
+   "longname": "Royal Bank of Canada",
+   "exchange": "TOR",
+   "exchDisp": "Toronto",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Financial Services",
+   "industry": "Banks\u2014Diversified"
+  },
+  {
+   "symbol": "RY",
+   "shortname": "Royal Bank Of Canada",
+   "longname": "Royal Bank of Canada",
+   "exchange": "NYQ",
+   "exchDisp": "NYSE",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Financial Services",
+   "industry": "Banks\u2014Diversified"
+  },
+  {
+   "symbol": "RYLBF",
+   "shortname": "Royal Bank of Canada (Montreal,",
+   "longname": "Royal Bank of Canada",
+   "exchange": "PNK",
+   "exchDisp": "OTC Markets",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Financial Services",
+   "industry": "Banks\u2014Diversified"
+  },
+  {
+   "symbol": "RYC.MU",
+   "shortname": "ROYAL BANK OF CANADA          R",
+   "longname": "Royal Bank of Canada",
+   "exchange": "MUN",
+   "exchDisp": "Munich",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Financial Services",
+   "industry": "Banks\u2014Diversified"
+  },
+  {
+   "symbol": "RY-PS.TO",
+   "shortname": "RBC PREF SHARES SERIES BO",
+   "longname": "Royal Bank of Canada",
+   "exchange": "TOR",
+   "exchDisp": "Toronto",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Financial Services",
+   "industry": "Banks\u2014Diversified"
+  }
+ ],
+ "ry": [
+  {
+   "symbol": "RY",
+   "shortname": "Royal Bank Of Canada",
+   "longname": "Royal Bank of Canada",
+   "exchange": "NYQ",
+   "exchDisp": "NYSE",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Financial Services",
+   "industry": "Banks\u2014Diversified"
+  },
+  {
+   "symbol": "RY=F",
+   "shortname": "Euro/Japanese Yen Futures,Dec-2",
+   "longname": null,
+   "exchange": "CME",
+   "exchDisp": "Chicago Mercantile Exchange",
+   "quoteType": "FUTURE",
+   "typeDisp": "Futures",
+   "sector": null,
+   "industry": null
+  },
+  {
+   "symbol": "RY.TO",
+   "shortname": "ROYAL BANK OF CANADA",
+   "longname": "Royal Bank of Canada",
+   "exchange": "TOR",
+   "exchDisp": "Toronto",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Financial Services",
+   "industry": "Banks\u2014Diversified"
+  },
+  {
+   "symbol": "RYCEY",
+   "shortname": "Rolls Royce Holdings plc",
+   "longname": "Rolls-Royce Holdings plc",
+   "exchange": "OID",
+   "exchDisp": "OID",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Industrials",
+   "industry": "Aerospace & Defense"
+  },
+  {
+   "symbol": "RYTM",
+   "shortname": "Rhythm Pharmaceuticals, Inc.",
+   "longname": "Rhythm Pharmaceuticals, Inc.",
+   "exchange": "NGM",
+   "exchDisp": "NASDAQ",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Healthcare",
+   "industry": "Biotechnology"
+  }
+ ],
+ "apple": [
+  {
+   "symbol": "AAPL",
+   "shortname": "Apple Inc.",
+   "longname": "Apple Inc.",
+   "exchange": "NMS",
+   "exchDisp": "NASDAQ",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Technology",
+   "industry": "Consumer Electronics"
+  },
+  {
+   "symbol": "SAAPL=F",
+   "shortname": "Apple Inc Stock Futures,Dec-202",
+   "longname": "Apple Inc Single Stock futures",
+   "exchange": "CME",
+   "exchDisp": "Chicago Mercantile Exchange",
+   "quoteType": "FUTURE",
+   "typeDisp": "Futures",
+   "sector": null,
+   "industry": null
+  },
+  {
+   "symbol": "XAAPL=F",
+   "shortname": "Micro Apple Inc Stock Futures,D",
+   "longname": null,
+   "exchange": "CME",
+   "exchDisp": "Chicago Mercantile Exchange",
+   "quoteType": "FUTURE",
+   "typeDisp": "Futures",
+   "sector": null,
+   "industry": null
+  },
+  {
+   "symbol": "TAAPL=F",
+   "shortname": "BTIC Apple Inc Stock Futures,De",
+   "longname": null,
+   "exchange": "CME",
+   "exchDisp": "Chicago Mercantile Exchange",
+   "quoteType": "FUTURE",
+   "typeDisp": "Futures",
+   "sector": null,
+   "industry": null
+  },
+  {
+   "symbol": "APLE",
+   "shortname": "Apple Hospitality REIT, Inc.",
+   "longname": "Apple Hospitality REIT, Inc.",
+   "exchange": "NYQ",
+   "exchDisp": "NYSE",
+   "quoteType": "EQUITY",
+   "typeDisp": "Equity",
+   "sector": "Real Estate",
+   "industry": "REIT\u2014Hotel & Motel"
+  }
+ ]
+}

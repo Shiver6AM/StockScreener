@@ -22,7 +22,12 @@ NOT_ADVICE = (
     "Personal research tool, not investment advice. Past results don't predict future ones."
 )
 MAX_ACTIVE = 1
-UNIVERSES = {"sp500": "S&P 500", "tsx60": "S&P/TSX 60", "both": "S&P 500 + S&P/TSX 60"}
+UNIVERSES = {
+    "sp500": "S&P 500",
+    "tsx60": "S&P/TSX 60",
+    "tsxcomp": "S&P/TSX Composite",
+    "both": "S&P 500 + S&P/TSX 60",
+}
 
 
 class CreateResearch(BaseModel):

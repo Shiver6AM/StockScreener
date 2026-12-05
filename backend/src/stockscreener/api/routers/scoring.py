@@ -395,7 +395,7 @@ async def screener(
     db: DbSession,
     user: CurrentUser,
     profile_id: int | None = None,
-    universe: str = Query(default="all", pattern="^(all|sp500|tsx60|watchlist)$"),
+    universe: str = Query(default="all", pattern="^(all|sp500|tsx60|tsxcomp|watchlist)$"),
     ratings: list[str] | None = Query(default=None),
     min_confidence: int = Query(default=0, ge=0, le=100),
     sector: str | None = None,
@@ -422,7 +422,7 @@ async def screener(
         stmt = stmt.where(Score.rating.in_(ratings))
     if sector:
         stmt = stmt.where(Security.sector == sector)
-    if universe in ("sp500", "tsx60"):
+    if universe in ("sp500", "tsx60", "tsxcomp"):
         today = date.today()
         members = (
             select(UniverseMember.security_id)

@@ -27,6 +27,7 @@ EARLIEST = date(2000, 1, 1)
 UNIVERSES = {
     "sp500": "S&P 500",
     "tsx60": "S&P/TSX 60",
+    "tsxcomp": "S&P/TSX Composite",
     "all": "Everything tracked",
     "watchlist": "My watchlists",
     "symbols": "Chosen stocks",

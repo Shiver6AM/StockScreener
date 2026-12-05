@@ -255,7 +255,7 @@ def build_report(res: dict[str, Any], model: str, created: date, trials_total: i
         lines.append(f"| {a['check']} | {mark} | {_f(a['value'], 3)} |")
     lines += [
         "",
-        "Not checked here: the TSX confirmation (run it again with the TSX 60) and the final "
+        "Not checked here: the TSX confirmation (run it again with a TSX list) and the final "
         "holdout (look once, at the very end).",
         "",
         *deep_lines(res.get("deep")),

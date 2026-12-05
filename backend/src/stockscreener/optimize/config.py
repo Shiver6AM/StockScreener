@@ -10,7 +10,7 @@ from stockscreener.backtest.config import StrategyConfig, default_strategy
 from stockscreener.research.config import HORIZONS, MAIN_HORIZON, ResearchSpec
 from stockscreener.scoring.config import ModelConfig
 
-Universe = Literal["sp500", "tsx60"]
+Universe = Literal["sp500", "tsx60", "tsxcomp"]
 Size = Literal["quick", "full"]
 
 

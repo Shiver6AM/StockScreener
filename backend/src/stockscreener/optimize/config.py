@@ -1,7 +1,7 @@
 """Optimizer settings and the search grids."""
 
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -37,6 +37,8 @@ class OptimizerSpec(BaseModel):
     # R10b: also try other indicator settings (RSI length, MACD lengths, ...) in the deep
     # search; turns the deep search on
     deep_indicators: bool = False
+    # tax withheld on US dividends in the simulations (15 = a TFSA; A2)
+    us_dividend_withholding_pct: float = Field(default=0.0, ge=0, le=50)
 
     @model_validator(mode="after")
     def _check(self) -> "OptimizerSpec":
@@ -64,13 +66,34 @@ class Rules:
     max_hold: int
     entry: float  # buy when the score is at least this (the Buy cutoff)
     exit: float  # sell when the score falls below this (the Sell cutoff)
+    # risk rules tried after the cutoffs (A2, ADR 0017); off = None / 0
+    market_filter: int | None = None  # bad-market rule: index below its N-session average
+    sector_cap: int | None = None  # at most this many holdings per sector
+    min_hold: int = 0  # score sells wait this many sessions
 
     def key(self) -> str:
         stop = "none" if self.stop is None else f"{self.stop:g}"
-        return (
+        key = (
             f"pos{self.positions}_reb{self.rebalance}_stop{stop}_hold{self.max_hold}"
             f"_in{self.entry:.1f}_out{self.exit:.1f}"
         )
+        if self.market_filter:
+            key += f"_mkt{self.market_filter}"
+        if self.sector_cap:
+            key += f"_sec{self.sector_cap}"
+        if self.min_hold:
+            key += f"_min{self.min_hold}"
+        return key
+
+    def overlays(self) -> list[str]:
+        out = []
+        if self.market_filter:
+            out.append(f"bad-market rule ({self.market_filter}-day average)")
+        if self.sector_cap:
+            out.append(f"at most {self.sector_cap} per sector")
+        if self.min_hold:
+            out.append(f"hold at least {self.min_hold} days before a score sell")
+        return out
 
     def strategy(
         self, spec: OptimizerSpec, horizon: str, cost_factor: float = 1.0
@@ -89,6 +112,10 @@ class Rules:
                 "trailing_stop_pct": None,
                 "take_profit_pct": None,
                 "max_hold_sessions": self.max_hold,
+                "market_filter_days": self.market_filter,
+                "max_per_sector": self.sector_cap,
+                "min_hold_sessions": self.min_hold,
+                "us_dividend_withholding_pct": spec.us_dividend_withholding_pct,
                 # (capped at StrategyConfig's limits when costs are doubled)
                 "commission": min(spec.commission * cost_factor, 100.0),
                 "slippage_bps": min(spec.slippage_bps * cost_factor, 500.0),
@@ -128,6 +155,23 @@ def rule_grid(horizon: str, size: Size, entry: float, exit: float) -> list[Rules
         out.append(
             Rules(int(pos), int(reb), stop if stop is None else float(stop), int(hold), entry, exit)  # type: ignore[call-overload,arg-type]
         )
+    return out
+
+
+MARKET_FILTER_DAYS = 200
+MIN_HOLD = 10
+OVERLAY_MARGIN = 0.05  # a risk rule is kept only if it adds this much design Sharpe
+
+
+def overlay_grid(current: Rules) -> list[Rules]:
+    """The chosen rules with each combination of the risk rules (bad-market rule, sector
+    limit, minimum hold), the plain rules first."""
+    cap = max(2, current.positions // 4)
+    out = []
+    for mkt in (None, MARKET_FILTER_DAYS):
+        for sec in (None, cap):
+            for hold in (0, MIN_HOLD):
+                out.append(replace(current, market_filter=mkt, sector_cap=sec, min_hold=hold))
     return out
 
 

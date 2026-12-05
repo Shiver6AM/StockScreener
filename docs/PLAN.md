@@ -124,8 +124,9 @@
 - [x] A1: orchestrator (`autopilot_tick`), candidates + gates + challenger paper accounts,
   promotion with the luck test, news/social cap, Discord daily/weekly/monthly, Autopilot page
   — 2026-12-05
-- [ ] A2: risk overlays (bad-market cash rule, per-stock/sector caps, cost-aware trades,
-  TFSA dividend withholding) in backtests, paper and the optimizer grid
+- [x] A2: risk overlays (bad-market cash rule, per-stock/sector caps, cost-aware trades as a
+  minimum hold, TFSA dividend withholding) in backtests, paper and the optimizer, ADR 0017
+  — 2026-12-05
 - [ ] A3: ML challengers (gradient-boosted ranker as a model kind, nightly scores, explanations)
 - [ ] A4: smaller companies (S&P 600, Canadian small caps) with a survivorship discount
 - [ ] A5: real-money readiness and a "trades to place" list for manual TFSA trading

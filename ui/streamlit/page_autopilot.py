@@ -63,6 +63,19 @@ def strategy_words(s: dict[str, Any] | None) -> str:
         parts.append(f"sells after {s['max_hold_sessions']} days at most")
     if s.get("entry_ratings"):
         parts.append("buys on " + " / ".join(s["entry_ratings"]))
+    if s.get("market_filter_days"):
+        parts.append(
+            f"no new buys while the index is below its {s['market_filter_days']}-day average "
+            f"(sells the weakest {s.get('market_filter_sell_pct', 50):g}% when it turns)"
+        )
+    if s.get("max_per_sector"):
+        parts.append(f"at most {s['max_per_sector']} per sector")
+    if s.get("max_position_pct"):
+        parts.append(f"each buy at most {s['max_position_pct']:g}% of the account")
+    if s.get("min_hold_sessions"):
+        parts.append(f"holds at least {s['min_hold_sessions']} days before a score sell")
+    if s.get("us_dividend_withholding_pct"):
+        parts.append(f"{s['us_dividend_withholding_pct']:g}% US dividend tax counted")
     return "; ".join(parts) + "."
 
 

@@ -28,9 +28,11 @@ from stockscreener.optimize.checks import (
 from stockscreener.optimize.config import (
     ENTRY_QUANTILES,
     EXIT_QUANTILES,
+    OVERLAY_MARGIN,
     OptimizerSpec,
     Rules,
     cutoff_grid,
+    overlay_grid,
     rule_axes,
     rule_grid,
 )
@@ -214,13 +216,36 @@ def rules_stage(
         return {"error": "No trading-rules setting produced a result."}
     cut = [r for r in cutoff_grid(best, entries, exits) if r.key() not in scores]
     outs2 = runner.run(
-        [Job(r.key(), strategy(r), start, end) for r in cut], prog(0.7, 1.0, "Buy/sell cutoffs")
+        [Job(r.key(), strategy(r), start, end) for r in cut], prog(0.7, 0.85, "Buy/sell cutoffs")
     )
     for o in outs2:
         scores[o.key] = objective(o)
     cut_all = cutoff_grid(best, entries, exits)
     chosen = choose(cut_all, scores, axes=("entry", "exit")) or best
-    all_outs = outs + outs2
+    # risk rules on top (A2): each combination on the design years; one is kept only if it
+    # beats the plain rules by a margin, so noise doesn't add rules
+    over = [r for r in overlay_grid(chosen) if r.key() not in scores]
+    outs3 = runner.run(
+        [Job(r.key(), strategy(r), start, end) for r in over], prog(0.85, 1.0, "Risk rules")
+    )
+    for o in outs3:
+        scores[o.key] = objective(o)
+    plain = scores.get(chosen.key())
+    risk_rows = []
+    best_over = chosen
+    for r in overlay_grid(chosen):
+        s = scores.get(r.key())
+        risk_rows.append({"key": r.key(), "rules": r.overlays() or ["none"], "sharpe": _r(s, 2)})
+        if (
+            s is not None
+            and plain is not None
+            and r is not chosen
+            and s > plain + OVERLAY_MARGIN
+            and s > (scores.get(best_over.key()) or -99)
+        ):
+            best_over = r
+    chosen = best_over
+    all_outs = outs + outs2 + outs3
     by_key = {o.key: o for o in all_outs}
     smooth = plateau(grid, scores)
     table = sorted(
@@ -239,13 +264,15 @@ def rules_stage(
                 "max_drawdown": by_key[r.key()].stats["strategy"].get("max_drawdown"),
                 "trades": by_key[r.key()].stats.get("trades"),
             }
-            for r in [*grid, *cut]
+            for r in [*grid, *cut, *over]
         ),
         key=lambda x: -(x["sharpe"] or -99),
     )
     return {
         "grid_size": len(grid),
         "cutoff_trials": len(cut),
+        "risk_trials": len(over),
+        "risk_rules": risk_rows,
         "axes": {k: list(v) for k, v in rule_axes(horizon, spec.size).items()},
         "entries": entries,
         "exits": exits,

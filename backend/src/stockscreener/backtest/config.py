@@ -40,6 +40,22 @@ class StrategyConfig(_Strict):
     slippage_bps: float = Field(default=10.0, ge=0, le=500)  # each side
     fx_fee_pct: float = Field(default=0.0, ge=0, le=5)  # currency conversion, each side
     initial_capital: float = Field(default=100_000.0, gt=0, le=1e10)
+    # --- risk rules (Autopilot A2, ADR 0017); all off by default ---
+    # bad-market rule: while a market's index closes below its average of this many sessions,
+    # no new buys in that market; on the day it turns bad, sell this share of the holdings
+    # there (the lowest-scored first)
+    market_filter_days: int | None = Field(default=None, ge=20, le=400)
+    market_filter_sell_pct: float = Field(default=50.0, ge=0, le=100)
+    # each new buy is at most this share of the account (on top of the equal slots)
+    max_position_pct: float | None = Field(default=None, gt=0, le=100)
+    # at most this many holdings in one sector (stocks without a sector count as their own)
+    max_per_sector: int | None = Field(default=None, ge=1, le=100)
+    # rating/score sells wait until a holding is this old (stops and max hold still apply):
+    # fewer round trips, lower costs
+    min_hold_sessions: int = Field(default=0, ge=0, le=250)
+    # tax withheld on US-listed stocks' dividends (15 in a TFSA; 0 in an RRSP or for US
+    # accounts)
+    us_dividend_withholding_pct: float = Field(default=0.0, ge=0, le=50)
 
     @field_validator("entry_ratings")
     @classmethod

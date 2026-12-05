@@ -112,10 +112,12 @@
 - [x] Alert rules engine + `DiscordWebhookChannel` (per-user webhook, dedup, quiet hours):
   Alerts page, `evaluate_alerts` every 15 min + after scoring, ADR 0014 — 2026-12-05
 - [x] Daily briefing (template-based; Claude-written once `LLMClient` exists) — 2026-12-05
-- [ ] CSV import for TD Direct Investing and Wealthsimple holdings/activity
-- [ ] Portfolio view (CAD/USD), sell-signal flags on holdings
-- [ ] `PaperBroker` + paper-trading mode running a chosen model forward
-- [ ] Trade journal
+- [ ] CSV import for TD Direct Investing and Wealthsimple holdings/activity: skipped by the
+  owner's choice (2026-12-05: the real portfolio stays out of the app)
+- [x] Portfolio view for paper accounts (CAD/USD), sell-signal flags on holdings — 2026-12-05
+- [x] Paper trading (manual orders + a chosen model run forward with the Backtest Lab's rules):
+  Paper trading page, `paper_trading` job after scoring, ADR 0015 — 2026-12-05
+- [x] Trade journal (own notes + automatic "why the model traded" entries) — 2026-12-05
 
 ## Phase 8: Advanced (prioritize later)
 

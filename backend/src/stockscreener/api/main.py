@@ -11,6 +11,7 @@ from stockscreener.api.routers import (
     health,
     news,
     optimizer,
+    paper,
     research,
     scoring,
     securities,
@@ -41,6 +42,7 @@ def create_app() -> FastAPI:
     app.include_router(research.router)
     app.include_router(optimizer.router)
     app.include_router(alerts.router)
+    app.include_router(paper.router)
 
     @app.get("/", include_in_schema=False)
     async def root() -> dict[str, str]:

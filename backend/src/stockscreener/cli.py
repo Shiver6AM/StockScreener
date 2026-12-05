@@ -178,6 +178,12 @@ def data_alerts() -> None:
     _run_job("evaluate_alerts")
 
 
+@data_app.command("paper")
+def data_paper() -> None:
+    """Bring paper trading accounts up to date (fills, stops, model decisions)."""
+    _run_job("paper_trading")
+
+
 @data_app.command("scores")
 def data_scores() -> None:
     """Store every active model's scores for tracked securities (screener)."""

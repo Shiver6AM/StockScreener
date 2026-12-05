@@ -128,6 +128,7 @@ The full table list is in `SPEC.md` Section 6. Additions: `securities.exchange`,
 | `compute_technicals` | After `ingest_prices` | Indicators and patterns → `signals` |
 | `compute_fundamentals` | After `ingest_filings` | Metrics → `signals` |
 | `score_universe` | After technicals | For each active model profile × security → `scores` |
+| `paper_trading` | After scoring (cron fallback 23:05 weekdays) | Paper account fills, stops, model decisions → `paper_*` |
 | `evaluate_alerts` | After scoring, and after news analysis for event alerts | → Discord |
 | `update_credibility` | Weekly | Source and author track-record scores |
 | `backup` | Nightly | `pg_dump` → Oracle Object Storage. Keep 14 daily + 8 weekly. |
@@ -196,6 +197,7 @@ def score(security: Security, as_of: datetime, data: PointInTimeView, config: Mo
 
 - `CsvImportBroker`: parses TD Direct Investing and Wealthsimple holdings and activity exports. Formats are mapped per broker and can be updated as the export formats change.
 - `PaperBroker`: built-in simulator used for forward-testing and paper trading.
+- Built (ADR 0015): `paper/` (engine = one session at a time with the Backtest Lab's fill/stop/slot rules, service = accounts, orders, the session runner, portfolio view, performance, journal), `api/routers/paper.py`, `ui/streamlit/page_paper.py`. Tables `paper_accounts`, `paper_positions`, `paper_orders`, `paper_equity`, `journal_entries`. Job `paper_trading` after `score_universe_job` (then `evaluate_alerts`) plus cron fallbacks. CSV import skipped by the owner's choice: the real portfolio stays out of the app.
 - `IBKRBroker` (late phase): uses the IBKR API with a paper account first. Hard limits: max order size, max daily loss, max positions, an allowed-symbols list, a **global kill switch**, and an audit log of every decision and order. Live trading needs an explicit per-user opt-in.
 
 ### 4.10 Alerts

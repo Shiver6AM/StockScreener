@@ -313,7 +313,7 @@ research aid rather than a trading signal.
 |---|---|---|---|
 | R1 | ✅ *Built 2026-12-03.* **Snapshot collection now**: daily analyst estimates/recommendations, short interest; `PRICE_HISTORY_YEARS=20` (plus Bank of Canada's legacy noon rate for USD/CAD back to May 2007) | Data that can't be recovered later | Small |
 | R2 | ✅ *Built 2026-12-03 (research kit).* **Research dataset job** (§4a) + CLI export to Parquet | Everything below runs on it | Medium |
-| R3 | **New signals** from §2: 12-1 momentum, 1-month reversal, sector-relative valuation, gross profitability, opportunistic-insider filter, (later) estimate revisions | Fills the biggest gaps vs the research | Medium |
+| R3 | *Approved and built 2026-12-05 (ADR 0012); estimate revisions wait for snapshot history.* **New signals** from §2: 12-1 momentum, 1-month reversal, sector-relative valuation, gross profitability, opportunistic-insider filter, (later) estimate revisions | Fills the biggest gaps vs the research | Medium |
 | R4 | ✅ *Built 2026-12-03 (research kit).* **Signal scorecard** page (§5 step 1), with scaling comparison (step 2) | See which signals earn their place | Medium |
 | R5 | ✅ *Built 2026-12-03.* **Optimizer** (steps 3–5): weight methods, rule grid with heat-maps, trial ledger, deflated Sharpe, PBO. Writes the result as a **new model version** (never overwriting) | The systematic loop, with the guard-rails built in | Large |
 | R6 | **Holdout lock**: the app refuses to show holdout-period results until you deliberately unlock them once, and records that you did | Protects you from peeking | Small |
@@ -422,7 +422,7 @@ Code in `backend/src/stockscreener/research/`; ADR `docs/decisions/0007-research
 - **Outputs** (`report.py`): `report.md` and `summary.json` (shrinks itself below 30 KB),
   plus `suggested_model.json`. The trial count (finished backtests + research runs) is in
   both.
-- **Not built yet:** the holdout lock (R6) and new signals (R3). The survivorship fix (R7)
+- **Not built yet:** the holdout lock (R6). New signals (R3), the survivorship fix (R7)
   and the indicator-setting search (R10b) were built later.
 
 ### 10b. The optimizer (R5), as built (2026-12-03)

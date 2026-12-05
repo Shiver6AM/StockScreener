@@ -7,7 +7,12 @@ from pathlib import Path
 import pytest
 
 from stockscreener.api.routers.fundamentals import SNAPSHOT_METRICS, VALUATION_METRICS
-from stockscreener.fundamentals.signals import EVENT_LABELS, FUNDAMENTAL_SIGNALS, INSIDER_SIGNAL
+from stockscreener.fundamentals.signals import (
+    EVENT_LABELS,
+    FUNDAMENTAL_SIGNALS,
+    INSIDER_SIGNALS,
+    SECTOR_VALUE_SIGNAL,
+)
 from stockscreener.news.events import NEWS_EVENTS
 from stockscreener.news.signals import NEWS_SIGNALS
 from stockscreener.technicals.indicators import INDICATORS
@@ -35,7 +40,8 @@ def test_glossary_covers_everything_shown() -> None:
         | {f"candle:{k}" for k, _ in CANDLESTICKS.values()}
         | {f"signal:{s.key}" for s in CONTINUOUS}
         | {f"signal:{s.key}" for s in FUNDAMENTAL_SIGNALS}
-        | {f"signal:{INSIDER_SIGNAL.key}"}
+        | {f"signal:{s.key}" for s in INSIDER_SIGNALS}
+        | {f"signal:{SECTOR_VALUE_SIGNAL.key}"}
         | {f"event:{k.removeprefix('event.')}" for k in EVENT_LABELS}
         | {f"metric:{k}" for k, _, _ in SNAPSHOT_METRICS + VALUATION_METRICS}
         | {f"signal:{k}" for k in NEWS_SIGNALS}

@@ -249,6 +249,8 @@ Python 3.12 · uv · FastAPI · SQLAlchemy 2 + Alembic · Pydantic v2 · Polars 
 
 ## 7a. Phase 1 implementation notes
 
+New signals (R3, ADR 0012): 12-1 momentum and 1-month reversal (technical, own groups), gross profitability, insider buying without routine traders, and valuation vs sector peers. The last is cross-sectional: `ingestion/sector_signals.py` ranks every stock's point-in-time valuation within its sector (nightly for the last 30 days, weekly for the full history) and stores it as a signal that backtests load like earnings events. Models saved before a signal existed load it at weight 0 (`ModelConfig.schema_version`, catalog `added_in`).
+
 Finding a stock: `providers/search.py` (Yahoo Finance search, kept to US exchanges and the TSX, stocks and ETFs, cached for an hour) behind `GET /securities/lookup`, which merges it with securities already in the database and says which are tracked. The UI (`ui/streamlit/finder.py`) lists the matching listings, the user picks one, and adding it to a watchlist enqueues `backfill_security`: prices, technical signals, fundamentals (SEC CIK match for US, Yahoo otherwise), earnings, the stock's Yahoo news and its scores, each step independent of the others.
 
 Past S&P 500 membership (R7, ADR 0011): `providers/index_history.py` (fja05680/sp500 snapshots + Wikipedia changes), `survivorship.py` (runs, ticker changes, coverage per year), `ingestion/membership_history.py` (weekly import into `universe_members` with `source = 'history'`, nightly price backfill for former members, `load_coverage` for reports). Tiingo is used for that backfill; as the daily US source only with `TIINGO_DAILY=true`.

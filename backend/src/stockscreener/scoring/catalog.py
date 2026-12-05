@@ -1,14 +1,21 @@
 """Every signal the model can weight, grouped into category -> group.
 
 Built from the signal registries, so new signals appear in the model editor automatically
-(with weight 1 inside their group until the user changes it).
+(with weight 1 inside their group until the user changes it). Signals and groups added after
+a model was saved start switched off in it (`added_in` vs `ModelConfig.schema_version`), so
+a saved model scores the same as before.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache
 from typing import Literal
 
-from stockscreener.fundamentals.signals import EVENT_LABELS, FUNDAMENTAL_SIGNALS, INSIDER_SIGNAL
+from stockscreener.fundamentals.signals import (
+    EVENT_LABELS,
+    FUNDAMENTAL_SIGNALS,
+    INSIDER_SIGNALS,
+    SECTOR_VALUE_SIGNAL,
+)
 from stockscreener.news.events import NEWS_EVENTS
 from stockscreener.news.signals import NEWS_EVENT_PREFIX, NEWS_SIGNALS
 from stockscreener.technicals.patterns import CANDLESTICKS, EVENTS
@@ -24,6 +31,7 @@ class GroupDef:
     label: str
     description: str
     kind: Kind  # continuous: latest reading; event: decaying one-off events
+    added_in: int = 1  # model schema version that introduced it
 
 
 @dataclass(frozen=True)
@@ -33,6 +41,7 @@ class SignalEntry:
     category: str
     group: str
     kind: Kind
+    added_in: int = 1
 
 
 CATEGORIES: dict[str, str] = {
@@ -58,15 +67,39 @@ GROUPS: list[GroupDef] = [
     GroupDef("volume", "technical", "Volume", "Whether volume backs the moves", "continuous"),
     GroupDef("relative", "technical", "Relative strength", "Return vs the market", "continuous"),
     GroupDef("range", "technical", "52-week range", "Position in the yearly range", "continuous"),
+    GroupDef(
+        "longmom",
+        "technical",
+        "12-month momentum",
+        "Last year's winners tend to keep winning (skips the last month)",
+        "continuous",
+        added_in=2,
+    ),
+    GroupDef(
+        "reversal",
+        "technical",
+        "Short-term reversal",
+        "Last month's losers tend to bounce, winners to give back",
+        "continuous",
+        added_in=2,
+    ),
     GroupDef("chart_events", "technical", "Chart events", "Crosses, breakouts, gaps", "event"),
     GroupDef("candles", "technical", "Candlestick patterns", "One- to three-day patterns", "event"),
     GroupDef("growth", "fundamental", "Growth", "Revenue and earnings growth", "continuous"),
     GroupDef(
-        "quality", "fundamental", "Profitability", "Margins and return on equity", "continuous"
+        "quality",
+        "fundamental",
+        "Profitability",
+        "Margins, return on equity and gross profit on assets",
+        "continuous",
     ),
     GroupDef("balance_sheet", "fundamental", "Balance sheet", "Debt levels", "continuous"),
     GroupDef(
-        "valuation", "fundamental", "Valuation", "Cheap or expensive vs history", "continuous"
+        "valuation",
+        "fundamental",
+        "Valuation",
+        "Cheap or expensive vs its own history and its sector",
+        "continuous",
     ),
     GroupDef("insiders", "fundamental", "Insiders", "Insider buying and selling", "continuous"),
     GroupDef("earnings", "fundamental", "Earnings surprises", "Beats and misses", "event"),
@@ -85,6 +118,16 @@ _FUND_GROUP = {
     "fundamental.fcf_yield": "valuation",
     "fundamental.pe_vs_history": "valuation",
     "fundamental.ps_vs_history": "valuation",
+    "fundamental.gross_profitability": "quality",
+    "fundamental.value_vs_sector": "valuation",
+}
+# R3 signals (docs/MODEL_OPTIMIZATION.md §2): off in models saved before them
+ADDED_IN: dict[str, int] = {
+    "longmom.ret_12_1": 2,
+    "reversal.ret_21": 2,
+    "fundamental.gross_profitability": 2,
+    "fundamental.value_vs_sector": 2,
+    "insider.opportunistic_90d": 2,
 }
 
 
@@ -99,13 +142,10 @@ def signal_catalog() -> tuple[SignalEntry, ...]:
         if key == "doji":  # neutral by design: never moves a score
             continue
         out.append(SignalEntry(f"candle.{key}", label, "technical", "candles", "event"))
-    for f in FUNDAMENTAL_SIGNALS:
+    for f in [*FUNDAMENTAL_SIGNALS, SECTOR_VALUE_SIGNAL]:
         out.append(SignalEntry(f.key, f.label, "fundamental", _FUND_GROUP[f.key], "continuous"))
-    out.append(
-        SignalEntry(
-            INSIDER_SIGNAL.key, INSIDER_SIGNAL.label, "fundamental", "insiders", "continuous"
-        )
-    )
+    for ins in INSIDER_SIGNALS:
+        out.append(SignalEntry(ins.key, ins.label, "fundamental", "insiders", "continuous"))
     out.append(
         SignalEntry(
             "event.insider_cluster_buy",
@@ -140,7 +180,7 @@ def signal_catalog() -> tuple[SignalEntry, ...]:
                     "event",
                 )
             )
-    return tuple(out)
+    return tuple(replace(e, added_in=ADDED_IN.get(e.signal_type, 1)) for e in out)
 
 
 @cache
@@ -150,6 +190,14 @@ def catalog_by_type() -> dict[str, SignalEntry]:
 
 def signals_in_group(group: str) -> list[SignalEntry]:
     return [e for e in signal_catalog() if e.group == group]
+
+
+def newer_than(version: int) -> tuple[list[GroupDef], list[SignalEntry]]:
+    """Groups and signals a model saved at this schema version doesn't know about."""
+    return (
+        [g for g in GROUPS if g.added_in > version],
+        [e for e in signal_catalog() if e.added_in > version],
+    )
 
 
 EVENT_PREFIXES = ("event.", "candle.")

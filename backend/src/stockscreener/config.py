@@ -55,7 +55,8 @@ class Settings(BaseSettings):
     # User-Agent, e.g. "StockScreener you@example.com". Blank = SEC data disabled.
     sec_user_agent: str = ""
     sec_requests_per_second: float = Field(default=7.0, gt=0, le=10)  # SEC limit is 10
-    insider_history_days: int = Field(default=365, ge=30)
+    # 4 years: telling routine insiders from opportunistic ones needs 3 years before (R3)
+    insider_history_days: int = Field(default=1461, ge=30)
 
     # News
     news_sentiment_model: Literal["finbert", "lexicon"] = "finbert"

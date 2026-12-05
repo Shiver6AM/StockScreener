@@ -76,6 +76,15 @@ def _trades() -> pl.DataFrame:
         (date(2024, 3, 4), datetime(2024, 3, 6, 21, 30), "A. Smith", "P", 5000.0, 20.0, False),
         (date(2024, 3, 11), datetime(2024, 3, 12, 22, 0), "B. Jones", "P", 3000.0, 21.0, False),
         (date(2025, 2, 3), datetime(2025, 2, 5, 21, 0), "A. Smith", "S", 9000.0, 30.0, False),
+        # R3: a routine trader (every June), and one whose 2023 trade was reported late
+        *[
+            (date(y, 6, 3), datetime(y, 6, 4, 21, 0), "C. Routine", "P", 1000.0, 20.0, False)
+            for y in (2021, 2022, 2023, 2024, 2025)
+        ],
+        (date(2022, 9, 5), datetime(2022, 9, 6, 21, 0), "D. Late", "P", 800.0, 20.0, False),
+        (date(2023, 9, 5), datetime(2024, 10, 1, 21, 0), "D. Late", "P", 800.0, 20.0, False),
+        (date(2021, 9, 6), datetime(2021, 9, 7, 21, 0), "D. Late", "P", 800.0, 20.0, False),
+        (date(2024, 9, 4), datetime(2024, 9, 5, 21, 0), "D. Late", "P", 900.0, 20.0, False),
     ]
     return pl.DataFrame(
         rows,
@@ -122,3 +131,27 @@ def test_fundamental_signals_never_use_later_filings_prices_or_fx(currency: str)
             fx.filter(pl.col("date") < cut),
         )
         _same(full, truncated, cut)
+
+
+def test_sector_ranks_never_use_later_readings() -> None:
+    """Valuation vs sector peers (R3): a day's rank depends only on that day's readings, so
+    cutting off later days (or changing them) leaves earlier ranks unchanged."""
+    import random
+
+    from stockscreener.fundamentals.sector import PANEL_SCHEMA, sector_value_ranks
+
+    rnd = random.Random(5)  # noqa: S311 - test data
+    days = [date(2024, 1, 2), date(2024, 1, 3), date(2024, 1, 4), date(2024, 1, 5)]
+    rows = [
+        (sid, "Energy" if sid < 8 else "Utilities", d, rnd.uniform(-5, 40), rnd.uniform(0.5, 9))
+        for sid in range(1, 14)
+        for d in days
+    ]
+    panel = pl.DataFrame(rows, schema=PANEL_SCHEMA, orient="row")
+    full = sector_value_ranks(panel)
+    cut = days[1]
+    later = panel.filter(pl.col("date") > cut).with_columns(pl.col("pe") * 3)
+    changed = sector_value_ranks(pl.concat([panel.filter(pl.col("date") <= cut), later]))
+    a = full.filter(pl.col("date") <= cut)
+    b = changed.filter(pl.col("date") <= cut)
+    assert a.height > 0 and a.equals(b)

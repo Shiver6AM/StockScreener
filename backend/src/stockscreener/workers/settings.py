@@ -27,6 +27,7 @@ from stockscreener.workers.jobs import (
     resource_monitor,
     score_universe_job,
     sec_daily,
+    sector_history,
     signals_all,
     sync_universes,
     yahoo_fundamentals,
@@ -65,6 +66,7 @@ class WorkerSettings:
         sync_universes,
         func(membership_history, timeout=4 * 3600),
         func(former_prices, timeout=3 * 3600),
+        func(sector_history, timeout=4 * 3600),
         daily_prices,
         signals_all,
         daily_fx,
@@ -86,6 +88,7 @@ class WorkerSettings:
         # Past S&P 500 members (R7): Sundays after the sync; their prices nightly until done
         cron(membership_history, weekday=6, hour=6, minute=50, timeout=4 * 3600),
         cron(former_prices, hour=2, minute=25, timeout=3 * 3600),
+        cron(sector_history, weekday=6, hour=11, minute=5, timeout=4 * 3600),  # Sundays
         cron(daily_fx, weekday=WEEKDAYS, hour=17, minute=15, timeout=600),
         cron(daily_prices, weekday=WEEKDAYS, hour=18, minute=15, timeout=4 * 3600),
         # SEC runs every day: filings and Form 4s also arrive on weekends' Monday backlog,

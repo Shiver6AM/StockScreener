@@ -16,6 +16,7 @@ from stockscreener.config import get_settings
 from stockscreener.db.models import Security, Signal
 from stockscreener.markets import MARKETS, Market, parse_symbol, session_close_utc
 from stockscreener.prices import load_bars, with_adjusted_close
+from stockscreener.technicals.patterns import CANDLESTICKS, EVENTS
 from stockscreener.technicals.signals import CONTINUOUS, signal_frame
 
 
@@ -31,6 +32,12 @@ async def benchmark_bars(db: AsyncSession, market: Market) -> pl.DataFrame | Non
 
 
 INCREMENTAL_OVERLAP = timedelta(days=10)
+# the rows this job owns (other jobs store fundamental, news and sector signals per security)
+TECHNICAL_TYPES = (
+    [s.key for s in CONTINUOUS]
+    + [f"event.{k}" for k in EVENTS]
+    + [f"candle.{key}" for key, _ in CANDLESTICKS.values()]
+)
 
 
 async def compute_and_store(
@@ -57,14 +64,19 @@ async def compute_and_store(
     last_stored = (
         None
         if full
-        else await db.scalar(select(func.max(Signal.date)).where(Signal.security_id == sec.id))
+        else await db.scalar(
+            select(func.max(Signal.date)).where(
+                Signal.security_id == sec.id, Signal.signal_type.in_(TECHNICAL_TYPES)
+            )
+        )
     )
+    mine = (Signal.security_id == sec.id) & Signal.signal_type.in_(TECHNICAL_TYPES)
     if last_stored is None:
-        await db.execute(delete(Signal).where(Signal.security_id == sec.id))
+        await db.execute(delete(Signal).where(mine))
     else:
         since = last_stored - INCREMENTAL_OVERLAP
         sigs = sigs.filter(pl.col("date") >= since)
-        await db.execute(delete(Signal).where(Signal.security_id == sec.id, Signal.date >= since))
+        await db.execute(delete(Signal).where(mine, Signal.date >= since))
         # keep continuous signals to the configured window
         await db.execute(
             delete(Signal).where(

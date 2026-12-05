@@ -85,6 +85,8 @@ class Security(Base):
     # ("yahoo" or "yahoo,tiingo"). Not used for securities the daily jobs track.
     backfill_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     backfill_tried: Mapped[str | None] = mapped_column(String(32))
+    # R3: how far back Form 4 filings were requested (INSIDER_HISTORY_DAYS)
+    insider_history_from: Mapped[date | None] = mapped_column(Date)
 
 
 class UniverseList(Base):

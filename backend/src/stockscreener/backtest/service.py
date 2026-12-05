@@ -41,6 +41,7 @@ from stockscreener.db.models import (
     Watchlist,
     WatchlistItem,
 )
+from stockscreener.fundamentals.signals import SECTOR_VALUE_SIGNAL
 from stockscreener.ingestion.fundamental_signals import load_facts, load_fx, load_trades
 from stockscreener.ingestion.membership_history import load_coverage
 from stockscreener.markets import MARKETS, Market, parse_symbol
@@ -143,6 +144,7 @@ async def load_inputs(
                 Signal.available_at <= until,
                 or_(
                     Signal.signal_type == "event.earnings_surprise",
+                    Signal.signal_type == SECTOR_VALUE_SIGNAL.key,  # cross-sectional (R3)
                     Signal.signal_type.startswith(NEWS_EVENT_PREFIX),
                 ),
             )

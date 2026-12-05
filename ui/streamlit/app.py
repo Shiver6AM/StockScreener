@@ -115,6 +115,10 @@ def status_page() -> None:
             hide_index=True,
             use_container_width=True,
         )
+        for j in data["jobs"]:
+            err = (j.get("details") or {}).get("error")
+            if j["status"] == "failed" and err:
+                st.error(f"**{j['job']}** failed: {err}")
         with st.expander("Job details"):
             for j in data["jobs"]:
                 st.write(f"**{j['job']}**")

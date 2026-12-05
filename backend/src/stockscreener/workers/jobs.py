@@ -37,6 +37,9 @@ from stockscreener.ingestion.prices import ingest_prices
 from stockscreener.ingestion.sector_signals import rebuild_history, store_recent
 from stockscreener.ingestion.signals import compute_signals
 from stockscreener.ingestion.snapshots import collect_snapshots
+from stockscreener.ingestion.social import ingest_social, securities_with_recent_social
+from stockscreener.ingestion.social_credibility import update_credibility
+from stockscreener.ingestion.social_signals import compute_social_signals
 from stockscreener.ingestion.tracking import JobContext, save_usage, track_job
 from stockscreener.ingestion.universes import ensure_benchmarks, sync_universe
 from stockscreener.markets import Market, display_symbol
@@ -414,6 +417,41 @@ async def news_ingest(ctx: dict[str, Any]) -> dict[str, Any]:
         ids = await securities_with_recent_news(db)
         job.details["signals_written"] = await compute_news_signals(db, ids)
         job.details["securities_with_news"] = len(ids)
+        return job.details
+
+
+async def social_ingest(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Fetch new Reddit posts about tracked stocks, then refresh social signals."""
+    async with track_job("social_ingest") as job, get_sessionmaker()() as db:
+        try:
+            report = await ingest_social(db)
+        except ProviderError as exc:  # e.g. REDDIT_MODE=api without keys
+            job.warn(str(exc))
+            return job.details
+        job.details.update(
+            mode=report.mode,
+            posts_seen=report.seen,
+            new_posts=report.new_posts,
+            links=report.links,
+            flagged=report.flagged,
+            account_checks=report.author_lookups,
+            by_community=dict(report.fetched),
+            sentiment_model=report.sentiment_model,
+        )
+        if report.mode == "off":
+            return job.details
+        for name, err in list(report.failures.items())[:50]:
+            job.warn(f"{name}: {err}")
+        ids = await securities_with_recent_social(db)
+        job.details.update(await compute_social_signals(db, ids))
+        job.details["securities_with_posts"] = len(ids)
+        return job.details
+
+
+async def social_credibility(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Weekly track record of every social account and community (leaderboard, weights)."""
+    async with track_job("social_credibility") as job, get_sessionmaker()() as db:
+        job.details.update(await update_credibility(db))
         return job.details
 
 

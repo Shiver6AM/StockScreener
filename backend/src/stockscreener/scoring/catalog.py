@@ -18,6 +18,7 @@ from stockscreener.fundamentals.signals import (
 )
 from stockscreener.news.events import NEWS_EVENTS
 from stockscreener.news.signals import NEWS_EVENT_PREFIX, NEWS_SIGNALS
+from stockscreener.social.signals import SOCIAL_SIGNALS
 from stockscreener.technicals.patterns import CANDLESTICKS, EVENTS
 from stockscreener.technicals.signals import CONTINUOUS
 
@@ -48,7 +49,10 @@ CATEGORIES: dict[str, str] = {
     "technical": "Technical",
     "fundamental": "Fundamental",
     "news": "News sentiment",
+    "social": "Social sentiment",
 }
+# Collected only from when the app started (no history): left out of backtest-based tuning
+NO_HISTORY_CATEGORIES = ("news", "social")
 
 GROUPS: list[GroupDef] = [
     GroupDef(
@@ -106,6 +110,31 @@ GROUPS: list[GroupDef] = [
     GroupDef("sentiment", "news", "News sentiment", "Tone of recent articles", "continuous"),
     GroupDef("attention", "news", "News attention", "More coverage than usual", "continuous"),
     GroupDef("news_events", "news", "News events", "Upgrades, guidance, deals …", "event"),
+    # Phase 6: Reddit (off in models saved before it)
+    GroupDef(
+        "social_sentiment",
+        "social",
+        "Social sentiment",
+        "Tone of recent Reddit posts, weighted by each account's track record",
+        "continuous",
+        added_in=3,
+    ),
+    GroupDef(
+        "social_attention",
+        "social",
+        "Social chatter",
+        "More posts than usual, in the direction of their tone",
+        "continuous",
+        added_in=3,
+    ),
+    GroupDef(
+        "social_warnings",
+        "social",
+        "Pump warnings",
+        "Hype bursts from new, spammy or poor-record accounts (only ever negative)",
+        "continuous",
+        added_in=3,
+    ),
 ]
 GROUP_BY_KEY = {g.key: g for g in GROUPS}
 
@@ -128,6 +157,13 @@ ADDED_IN: dict[str, int] = {
     "fundamental.gross_profitability": 2,
     "fundamental.value_vs_sector": 2,
     "insider.opportunistic_90d": 2,
+    **{k: 3 for k in SOCIAL_SIGNALS},  # Phase 6
+}
+_SOCIAL_GROUP = {
+    "social.sentiment_3d": "social_sentiment",
+    "social.sentiment_7d": "social_sentiment",
+    "social.buzz": "social_attention",
+    "social.pump_risk": "social_warnings",
 }
 
 
@@ -180,6 +216,8 @@ def signal_catalog() -> tuple[SignalEntry, ...]:
                     "event",
                 )
             )
+    for key, label in SOCIAL_SIGNALS.items():
+        out.append(SignalEntry(key, label, "social", _SOCIAL_GROUP[key], "continuous"))
     return tuple(replace(e, added_in=ADDED_IN.get(e.signal_type, 1)) for e in out)
 
 

@@ -13,10 +13,10 @@
 
 from typing import Any
 
-from stockscreener.scoring.catalog import GROUPS, signals_in_group
+from stockscreener.scoring.catalog import GROUPS, NO_HISTORY_CATEGORIES, signals_in_group
 from stockscreener.scoring.config import CategoryConfig, GroupConfig, ModelConfig
 
-UNTOUCHED = {"news"}  # too little history to judge
+UNTOUCHED = set(NO_HISTORY_CATEGORIES)  # too little history to judge (news, social)
 MAX_GROUP_WEIGHT = 2.0
 MAX_SIGNAL_WEIGHT = 3.0
 

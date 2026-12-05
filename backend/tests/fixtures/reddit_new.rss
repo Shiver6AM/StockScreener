@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic sample in the format of Reddit's /r/<sub>/new/.rss (Atom) -->
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/">
+  <category term="stocks" label="r/stocks"/>
+  <updated>2026-12-01T16:00:00+00:00</updated>
+  <id>/r/stocks/new/.rss</id>
+  <link rel="self" href="https://www.reddit.com/r/stocks/new/.rss" type="application/atom+xml"/>
+  <title>Stocks - Investing and trading for all</title>
+  <entry>
+    <author><name>/u/value_hunter</name><uri>https://www.reddit.com/user/value_hunter</uri></author>
+    <category term="stocks" label="r/stocks"/>
+    <content type="html">&lt;!-- SC_OFF --&gt;&lt;div class="md"&gt;&lt;p&gt;Margins keep expanding and the buyback is huge. Strong quarter for $NVDA.&lt;/p&gt;&lt;/div&gt;&lt;!-- SC_ON --&gt; &amp;#32; submitted by &amp;#32; &lt;a href="https://www.reddit.com/user/value_hunter"&gt; /u/value_hunter &lt;/a&gt; &lt;br/&gt; &lt;span&gt;&lt;a href="https://www.reddit.com/r/stocks/comments/1abc23/"&gt;[link]&lt;/a&gt;&lt;/span&gt;</content>
+    <id>t3_1abc23</id>
+    <link href="https://www.reddit.com/r/stocks/comments/1abc23/nvda_earnings_beat/"/>
+    <updated>2026-12-01T15:30:00+00:00</updated>
+    <published>2026-12-01T15:30:00+00:00</published>
+    <title>NVDA earnings beat, guidance raised</title>
+  </entry>
+  <entry>
+    <author><name>/u/[deleted]</name></author>
+    <content type="html">&lt;p&gt;Thoughts on Royal Bank of Canada dividends?&lt;/p&gt;</content>
+    <id>t3_1abc24</id>
+    <link href="https://www.reddit.com/r/stocks/comments/1abc24/ry_dividend/"/>
+    <published>2026-12-01T14:00:00+00:00</published>
+    <title>RY dividend question</title>
+  </entry>
+  <entry>
+    <author><name>/u/no_link</name></author>
+    <id>t3_1abc25</id>
+    <title>Entry without a link is skipped</title>
+  </entry>
+</feed>

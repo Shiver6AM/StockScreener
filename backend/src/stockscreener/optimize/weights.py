@@ -11,7 +11,7 @@ import polars as pl
 
 from stockscreener.research.config import Splits
 from stockscreener.research.stats import KEYS, ic_series, paired_t, summarize_ic
-from stockscreener.scoring.catalog import GROUPS
+from stockscreener.scoring.catalog import GROUPS, NO_HISTORY_CATEGORIES
 from stockscreener.scoring.config import ModelConfig
 
 TECH_SHARES = (0.2, 0.35, 0.5, 0.65, 0.8)  # technical share of technical + fundamental
@@ -75,7 +75,7 @@ def candidates(current: ModelConfig, suggested: ModelConfig | None) -> list[Cand
     # leave one group out, from the newest base: does any group hurt?
     bkey, blabel, base = bases[-1]
     for g in GROUPS:
-        if g.category == "news" or base.category_weight(g.category) == 0:
+        if g.category in NO_HISTORY_CATEGORIES or base.category_weight(g.category) == 0:
             continue
         if base.group(g.category, g.key).weight == 0:
             continue

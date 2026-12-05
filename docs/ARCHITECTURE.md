@@ -97,7 +97,7 @@ Shared behaviour for all providers: rate limiting (token bucket stored in Redis)
 | Canadian fundamentals | EDGAR for interlisted companies (40-F/6-K) | yfinance / free-tier vendor for others, with a lower coverage score |
 | Earnings dates and surprises | Finnhub free tier | Derived from filings |
 | News | Finnhub company news, Marketaux, outlet RSS (US + Canadian outlets) | Archived from day one |
-| Social | Reddit API (OAuth, personal use) | StockTwits if free access exists. X, Facebook and Instagram deferred. |
+| Social | Reddit Data API (OAuth, app approved by Reddit, personal use) | Reddit's public RSS feeds when no keys (no votes/account age). StockTwits closed sign-ups; X, Facebook and Instagram deferred (ADR 0013). |
 | FX (USD/CAD) | Bank of Canada Valet API | n/a |
 | Macro | FRED | n/a |
 | Exchange calendars | `exchange_calendars` / `pandas_market_calendars` (XNYS, XTSE) | n/a |
@@ -118,7 +118,8 @@ The full table list is in `SPEC.md` Section 6. Additions: `securities.exchange`,
 | Job | When (Eastern Time) | Notes |
 |---|---|---|
 | `ingest_news` | Every 30–60 min, 6:00–22:00 | Watchlist tickers plus market-wide feeds |
-| `ingest_social` | Hourly | Watchlist tickers, configured subreddits |
+| `social_ingest` | Hourly at :50 | Configured subreddits → posts about tracked stocks (spam checks, tone, links) → `social.*` signals |
+| `social_credibility` | Sundays 12:15 | Track record per account and community → `social_credibility` snapshots, leaderboard |
 | `analyze_content` | After each ingest | Entity linking → dedup → FinBERT sentiment → event classification (rules, or Claude if enabled) |
 | `ingest_prices` | ~18:00 on NYSE/TSX trading days | Incremental. Handles splits and dividends. `PRICE_HISTORY_YEARS` (default 20) sets the backfill; raising it re-downloads each history once (`securities.history_from`). |
 | `ingest_fx` | Daily | Bank of Canada publishes daily rates (legacy noon rate fills 2007-05 to 2016) |

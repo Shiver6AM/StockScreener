@@ -174,6 +174,14 @@ def warnings(
                 "out to the other categories: this test checks technicals and fundamentals only."
             )
         out.append(_warn("info", text))
+    if config.category_weight("social") > 0:
+        out.append(
+            _warn(
+                "info",
+                "Reddit posts are only collected from when the app started, so in most of this "
+                "period the social weight is shared out to the other categories.",
+            )
+        )
     yrs = cov.get("years")
     if config.category_weight("fundamental") > 0 and isinstance(yrs, list) and yrs:
         days = sum(int(y["stock_days"]) for y in yrs)

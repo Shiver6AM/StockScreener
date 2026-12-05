@@ -14,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from stockscreener.scoring.catalog import CATEGORIES, GROUP_BY_KEY, GROUPS, newer_than
 from stockscreener.technicals.settings import TechnicalSettings
 
-SCHEMA_VERSION = 2  # 2: R3 signals (12-1 momentum, reversal, gross profitability, ...)
+SCHEMA_VERSION = 3  # 2: R3 signals (12-1 momentum, reversal, ...); 3: social (Phase 6)
 Horizon = Literal["swing", "long_term", "custom"]
 RATINGS = ("Strong Sell", "Sell", "Hold", "Buy", "Strong Buy")
 
@@ -107,11 +107,14 @@ class Freshness(_Strict):
     technical_days: int = Field(default=7, ge=1, le=60)
     fundamental_days: int = Field(default=14, ge=1, le=400)
     news_days: int = Field(default=14, ge=1, le=60)
+    social_days: int = Field(default=5, ge=1, le=60)
 
     def for_category(self, category: str) -> int:
-        return {"technical": self.technical_days, "fundamental": self.fundamental_days}.get(
-            category, self.news_days
-        )
+        return {
+            "technical": self.technical_days,
+            "fundamental": self.fundamental_days,
+            "social": self.social_days,
+        }.get(category, self.news_days)
 
 
 class ModelConfig(_Strict):
@@ -144,7 +147,11 @@ class ModelConfig(_Strict):
         new_groups = {g.key for g in groups}
         for g in groups:
             cc = self.categories.get(g.category)
-            if cc is not None and g.key not in cc.groups:
+            if cc is None and all(x.key in new_groups for x in GROUPS if x.category == g.category):
+                # a whole new category (social): added switched off, its groups at 1 inside
+                cc = self.categories[g.category] = CategoryConfig(weight=0.0)
+                cc.groups[g.key] = GroupConfig()
+            elif cc is not None and g.key not in cc.groups:
                 cc.groups[g.key] = GroupConfig(weight=0.0)
         for e in signals:
             cc = self.categories.get(e.category)
@@ -227,6 +234,12 @@ def swing_default() -> ModelConfig:
                 attention=_g(0.3),
                 news_events=_g(1.0, 3),
             ),
+            "social": _cat(
+                0.10,
+                social_sentiment=_g(1.0, None, social__sentiment_3d=1.5, social__sentiment_7d=0.5),
+                social_attention=_g(0.3),
+                social_warnings=_g(0.8),
+            ),
         },
         thresholds=Thresholds(strong_buy=70, buy=58, sell=42, strong_sell=30),
         rules=Rules(
@@ -272,6 +285,13 @@ def long_term_default() -> ModelConfig:
                 sentiment=_g(0.6, 7, news__sentiment_3d=0.5, news__sentiment_14d=1.5),
                 attention=_g(0.0),
                 news_events=_g(1.0, 20),
+            ),
+            # SPEC: social counts little for an 18-month view
+            "social": _cat(
+                0.03,
+                social_sentiment=_g(1.0, None, social__sentiment_3d=0.5, social__sentiment_7d=1.5),
+                social_attention=_g(0.0),
+                social_warnings=_g(1.0),
             ),
         },
         thresholds=Thresholds(strong_buy=68, buy=57, sell=43, strong_sell=32),

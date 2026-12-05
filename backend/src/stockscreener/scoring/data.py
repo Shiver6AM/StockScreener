@@ -58,7 +58,12 @@ def lookbacks(configs: Sequence[ModelConfig]) -> tuple[timedelta, timedelta]:
     cont = max(
         [7]
         + [
-            max(c.freshness.technical_days, c.freshness.fundamental_days, c.freshness.news_days)
+            max(
+                c.freshness.technical_days,
+                c.freshness.fundamental_days,
+                c.freshness.news_days,
+                c.freshness.social_days,
+            )
             for c in configs
         ]
     )

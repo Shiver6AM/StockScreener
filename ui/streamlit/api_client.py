@@ -166,6 +166,41 @@ class ApiClient:
         result: dict[str, Any] = self._request("PATCH", f"/news/authors/{author_id}", json=body)
         return result
 
+    # --- social (Reddit) --------------------------------------------------------------
+    def social_posts(self, days: int = 3, flagged: bool = False) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request(
+            "GET", "/social/posts", params={"days": days, "flagged": flagged}
+        )
+        return result
+
+    def security_social(self, symbol: str, days: int = 30) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "GET", f"/securities/{symbol}/social", params={"days": days}
+        )
+        return result
+
+    def social_sources(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/social/sources")
+        return result
+
+    def add_social_source(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/social/sources", json=body)
+        return result
+
+    def update_social_source(self, source_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("PATCH", f"/social/sources/{source_id}", json=body)
+        return result
+
+    def social_leaderboard(self, order: str = "best", limit: int = 50) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "GET", "/social/leaderboard", params={"order": order, "limit": limit}
+        )
+        return result
+
+    def update_social_author(self, author_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("PATCH", f"/social/authors/{author_id}", json=body)
+        return result
+
     # --- scoring models ------------------------------------------------------------------
     def models(self) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = self._request("GET", "/models")

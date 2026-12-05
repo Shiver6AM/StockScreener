@@ -29,6 +29,7 @@ NEWS_LOOKBACK_DAYS = 33  # 30 days of "normal" coverage + the 3-day window, for 
 _CATEGORY_PREFIXES = {
     "technical": ("trend.", "momentum.", "volatility.", "volume.", "relative.", "range."),
     "fundamental": ("fundamental.", "insider."),
+    "social": ("social.",),
 }
 
 

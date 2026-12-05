@@ -359,6 +359,45 @@ by track record, and the **Communities** the app reads.
 - Past posts keep the weight known when they were made, so a backtest never uses a record that
   was only known later.
 
+<!-- section: alerts | title: Alerts -->
+### What you're looking at
+Messages sent to **your own Discord channel** when something happens to a stock on your
+watchlists. Four tabs: the **Rules** that decide what to tell you, the **History** of alerts, the
+**Delivery settings** (webhook, quiet hours, limits) and a preview of the **Daily briefing**.
+
+### How to read it
+- **Rules**: each rule watches one watchlist, or all of them. You can be alerted when:
+  - a stock's **rating changes** (for example Hold → Buy) in the nightly scores;
+  - its **score moves above or below a level** you pick (0-100);
+  - a **chart pattern** happens: golden cross, new 52-week high, breakout and so on;
+  - a company **insider buys shares** on the open market (US stocks; from SEC Form 4 filings);
+  - a **major news** headline about it appears (earnings beat or miss, guidance change, upgrade
+    or downgrade, share offering…);
+  - a **pump warning** starts on social media (a burst of hype from doubtful accounts);
+  - its **earnings report** is a few days away.
+- Each fact is sent **once**, even if two rules match it. Only things from the **last 4 days**
+  count, so a new rule doesn't flood you with old history.
+- Score and rating alerts arrive right after the evening scoring run (about 21:45 Toronto time on
+  weekdays). News, social and other rules are checked every 15 minutes.
+- **Quiet hours**: alerts raised then wait and arrive when quiet hours end. Alerts that can't be
+  delivered within 24 hours (12 hours for a briefing) expire instead of arriving late.
+- **Message limit**: at most this many Discord messages an hour. Several alerts found together go
+  into one message. The rest wait for the next check.
+- **Daily briefing**: one message each morning at the hour you choose, with rating changes, the
+  biggest score moves over 1 and 5 days, earnings in the next week, notable news from the last
+  24 hours, insider buying and pump warnings for your watched stocks. It's built from a fixed
+  template, not written by AI.
+- **Setting up Discord**: in a Discord server you own, open *Server Settings → Integrations →
+  Webhooks → New Webhook*, choose a private channel, then *Copy Webhook URL* and paste it in
+  Delivery settings. Press **Send a test message** to check it.
+
+### Watch out for
+- An alert is a prompt to look, not a signal to trade. Check the stock page before acting.
+- Anyone with the webhook link can post to that channel. Keep it private. The app only shows its
+  last digits after you save it. If it leaks, delete the webhook in Discord and add a new one.
+- If Discord rejects the webhook (for example because it was deleted), the error appears at the
+  top of Delivery settings and alerts wait until you fix it.
+
 <!-- section: score.overview | title: The rating -->
 ### What you're looking at
 One number from 0 to 100 that sums up **everything the app tracks about this stock**: the chart,

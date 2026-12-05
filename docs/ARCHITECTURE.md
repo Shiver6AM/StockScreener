@@ -202,6 +202,7 @@ def score(security: Security, as_of: datetime, data: PointInTimeView, config: Mo
 
 - Rules: score crosses a threshold, rating changes, a pattern triggers, insider buying, a high-impact news event, a holding gets a sell signal.
 - Delivered through `DiscordWebhookChannel`, with one webhook per user. Alerts are deduplicated, rate-limited, and support quiet hours.
+- Built (ADR 0014): `alerts/` (rules = kinds + evaluation, delivery = quiet hours/limit/expiry/messages, briefing = template, channels = `AlertChannel` + `DiscordWebhookChannel`, service = DB). Tables `alert_settings`, `alert_rules`, `alert_events` (unique `(user_id, key)`: one alert per fact). Job `evaluate_alerts` every 15 minutes and after `score_universe_job`; the daily briefing is queued at each user's local hour. Rules read only facts public at `now` and at most 4 days old.
 
 ## 5. Repository layout (proposed)
 

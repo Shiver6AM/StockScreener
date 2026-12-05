@@ -17,6 +17,7 @@ from stockscreener.db.models import (
     SecFiling,
     Security,
 )
+from stockscreener.db.session import rollback_and_reload
 from stockscreener.fundamentals.concepts import FINANCIAL_REPORT_FORMS
 from stockscreener.fundamentals.facts import Fact, extract_facts
 from stockscreener.fundamentals.form4 import parse_form4
@@ -295,12 +296,29 @@ async def update_sec(
         if not sec.cik or sec.fundamentals_source != "sec":
             continue
         report.companies += 1
+        label = display_symbol(sec.symbol, sec.market)
         try:
             await update_company(db, client, sec, report, now)
         except ProviderError as exc:
-            await db.rollback()
-            report.warnings.append(f"{display_symbol(sec.symbol, sec.market)}: {exc}")
+            await rollback_and_reload(db, securities)
+            report.warnings.append(f"{label}: {exc}")
     return report
+
+
+async def update_yahoo(
+    db: AsyncSession, yahoo: YahooFundamentals, securities: list[Security], report: FundReport
+) -> None:
+    """Earnings for every security, and Yahoo statements for those without SEC data. One
+    stock failing (Yahoo often refuses requests) doesn't stop the others."""
+    for sec in securities:
+        label = display_symbol(sec.symbol, sec.market)
+        try:
+            await update_earnings(db, yahoo, sec, report)
+            if sec.fundamentals_source != "sec":
+                await update_yahoo_statements(db, yahoo, sec, report)
+        except ProviderError as exc:
+            await rollback_and_reload(db, securities)
+            report.warnings.append(f"{label}: {exc}")
 
 
 async def update_earnings(

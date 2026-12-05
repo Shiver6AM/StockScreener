@@ -95,7 +95,7 @@ def shuffled(secs: list[SimSecurity], seed: int) -> list[SimSecurity]:
         new = ScoreSeries(
             sc.dates, comp[j], conf[j], rat[j], sc.cat_score, sc.grp_points, sc.top_group
         )
-        out.append(SimSecurity(s.ref, s.label, s.prices, new, s.membership))
+        out.append(SimSecurity(s.ref, s.label, s.prices, new, s.membership, s.sector))
     return out
 
 

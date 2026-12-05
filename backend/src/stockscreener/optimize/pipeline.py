@@ -158,13 +158,16 @@ def sim_data(
     ctx: Context,
     refs: dict[int, SecurityRef],
     daily: list[tuple[int, PriceSeries, dict[str, ScoreSeries]]],
+    sectors: dict[int, str | None] | None = None,
 ) -> SimData:
     model, current = [], []
+    sectors = sectors or {}
     for sid, prices, series in daily:
         ref = refs[sid]
         m = ctx.membership.get(sid)
-        model.append(SimSecurity(ref, ref.symbol, prices, series["model"], m))
-        current.append(SimSecurity(ref, ref.symbol, prices, series["current"], m))
+        sec = sectors.get(sid)
+        model.append(SimSecurity(ref, ref.symbol, prices, series["model"], m, sec))
+        current.append(SimSecurity(ref, ref.symbol, prices, series["current"], m, sec))
     bench = {k: price_series(v) for k, v in ctx.benchmarks.items()}
     return SimData(model, current, bench, ctx.fx_obs, ctx.spec.base_currency)
 
@@ -293,5 +296,7 @@ def run_offline(
     chosen = after_pass1(ctx, frames)
     s2 = chosen.pass2(ctx)
     daily = [d for inp in inputs if (d := daily_series(inp, ctx.membership.get(inp.ref.id), s2))]
-    data = sim_data(ctx, {inp.ref.id: inp.ref for inp in inputs}, daily)
+    data = sim_data(
+        ctx, {inp.ref.id: inp.ref for inp in inputs}, daily, {i.ref.id: i.sector for i in inputs}
+    )
     return finish(ctx, chosen, data, workers, progress)

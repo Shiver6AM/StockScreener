@@ -7,6 +7,7 @@ from typing import Any
 from charts import build_paper_curve
 from common import DISCLAIMER, call, fmt_num, fmt_pct, rating_text
 from guide import guide_button
+from risk_ui import risk_inputs
 
 import streamlit as st
 
@@ -124,6 +125,7 @@ def _strategy_inputs(prefix: str, s: dict[str, Any]) -> dict[str, Any]:
         int(s.get("reentry_cooldown_sessions", 5)),
         key=f"{prefix}_cool",
     )
+    risk = risk_inputs(prefix, s)
     return {
         "entry_ratings": entry,
         "exit_ratings": exit_,
@@ -135,6 +137,7 @@ def _strategy_inputs(prefix: str, s: dict[str, Any]) -> dict[str, Any]:
         "take_profit_pct": target or None,
         "max_hold_sessions": int(hold) or None,
         "reentry_cooldown_sessions": int(cool),
+        **risk,
     }
 
 

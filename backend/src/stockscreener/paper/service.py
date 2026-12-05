@@ -18,6 +18,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from stockscreener.backtest.config import StrategyConfig, default_strategy
+from stockscreener.backtest.history import price_series
+from stockscreener.backtest.risk import Regime, regime
 from stockscreener.backtest.simulate import FxTable
 from stockscreener.db.models import (
     JournalEntry,
@@ -55,6 +57,7 @@ from stockscreener.paper.engine import (
     decide,
     run_session,
 )
+from stockscreener.prices import load_bars
 from stockscreener.scoring.data import load_fx_obs
 
 log = logging.getLogger(__name__)
@@ -521,6 +524,7 @@ async def process_account(
             },
             closes_at={sid: last_close for sid in secs},
             rate=rate,
+            market={sid: s.market for sid, s in secs.items()},
         )
         pending = [
             OrderIn(o.id, o.security_id, o.side, o.quantity, o.created_at)
@@ -586,6 +590,11 @@ async def process_account(
                     filled_at=sess.opens_at.get(sid, last_close),
                     cash_change=amount,
                     fill_price=sess.bars[sid].dividend,
+                    message=(
+                        f"{res.withheld[sid]:,.2f} withheld as US tax"
+                        if sid in res.withheld
+                        else None
+                    ),
                 )
             )
         await db.execute(
@@ -675,8 +684,17 @@ async def _decide(
     }
     summaries = {r.security_id: r.summary for r in rows}
     waiting = [OrderIn(o.id, o.security_id, o.side, o.quantity, o.created_at) for o in pending]
+    ids = set(universe) | set(state.holdings)
+    info = (
+        await db.execute(
+            select(Security.id, Security.market, Security.sector).where(Security.id.in_(ids))
+        )
+    ).all()
+    market = {i: m for i, m, _ in info}
+    sector = {i: s for i, _, s in info}
+    regimes = await market_regimes(db, strategy, {*market.values()}, day)
     out: list[PaperOrder] = []
-    for dec in decide(state, today, strategy, waiting, universe):
+    for dec in decide(state, today, strategy, waiting, universe, market, regimes, sector):
         if dec.security_id not in secs:
             sec = await db.get(Security, dec.security_id)
             if sec is None:
@@ -714,7 +732,30 @@ async def _decide(
     return out
 
 
+async def market_regimes(
+    db: AsyncSession, strategy: StrategyConfig, markets: set[str], day: date
+) -> dict[str, Regime]:
+    """Each market's bad-market state at `day`'s close, from its index's closes up to that
+    day (same as the Backtest Lab). None for a market whose index didn't trade that day."""
+    days = strategy.market_filter_days
+    if not days:
+        return {}
+    out: dict[str, Regime] = {}
+    for m in sorted(markets):
+        sym, mk = parse_symbol(MARKETS[Market(m)].benchmark_symbol)
+        sid = await db.scalar(
+            select(Security.id).where(Security.symbol == sym, Security.market == mk.value)
+        )
+        if sid is None:
+            continue
+        ps = price_series(await load_bars(db, sid, day - timedelta(days=days * 2 + 30), day))
+        if ps.dates and ps.dates[-1] == day:
+            out[m] = regime(ps.close, days)
+    return out
+
+
 REASONS = {
+    "market": "the market turned bad (index below its long-term average)",
     "entry": "rating meets the buy rules",
     "rating": "rating fell to a sell rule",
     "score": "score fell below the exit level",

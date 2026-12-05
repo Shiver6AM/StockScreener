@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from stockscreener.backtest import risk
 from stockscreener.backtest.config import StrategyConfig
 from stockscreener.backtest.history import CAT_KEYS, PriceSeries, ScoreSeries
 from stockscreener.markets import MARKETS, Market, session_close_utc, sessions
@@ -52,6 +53,7 @@ class SimSecurity:
     prices: PriceSeries
     scores: ScoreSeries
     membership: list[tuple[date, date | None]] | None = None  # None = always eligible
+    sector: str | None = None  # for the per-sector limit (A2)
 
     def member(self, d: date) -> bool:
         if self.membership is None:
@@ -199,6 +201,9 @@ def simulate(
     base_currency: str = "CAD",
 ) -> SimResult:
     st = _State(cash=strategy.initial_capital)
+    if strategy.us_dividend_withholding_pct > 0:
+        st.costs["withholding"] = 0.0
+    sector_of = {s.ref.id: s.sector for s in securities}
     by_id = {s.ref.id: s for s in securities}
     markets = sorted({s.ref.market for s in securities}) or ["US"]
     market_days = {m: set(sessions(m, start, end)) for m in markets}
@@ -261,7 +266,7 @@ def simulate(
                 continue
             del st.pending[sid]
             i = sec.prices.index.get(d)
-            budget = min(prev_equity / strategy.max_positions, st.cash)
+            budget = risk.budget(strategy, prev_equity, st.cash)
             r = fx.rate(base_currency, sec.ref.currency, session_close_utc(sec.ref.market, d))
             if i is None or r is None or budget <= strategy.commission * 2 or budget <= 1.0:
                 why = "no_price" if i is None else "no_fx" if r is None else "no_cash"
@@ -343,6 +348,15 @@ def simulate(
                 continue
             pos.missing = 0
             pos.held += 1
+            dy = sec.prices.div_yield
+            if dy is not None and i > 0 and dy[i] > 0:
+                # tax withheld on the dividend (the adjusted prices include all of it)
+                paid = pos.trade.shares * float(sec.prices.close[i - 1]) * float(dy[i])
+                paid *= rate(sec.ref.currency, d, sec.ref.market)
+                tax = risk.withheld(strategy, sec.ref.market, paid)
+                if tax:
+                    st.cash -= tax
+                    st.costs["withholding"] += tax
             pos.last_close = float(sec.prices.close[i])
             pos.peak = max(pos.peak, pos.last_close)
         invested = sum(
@@ -363,13 +377,20 @@ def simulate(
         curve.append(EquityPoint(d, equity, st.cash, invested, len(st.positions), bvalue, ew_value))
 
         # 4. decisions at the close, filled at the next open
+        regimes: dict[str, risk.Regime] = {}
+        if strategy.market_filter_days:
+            for m in open_m:
+                b = benchmarks.get(m)
+                bi = b.index.get(d) if b is not None else None
+                if b is not None and bi is not None:
+                    regimes[m] = risk.regime(b.close[: bi + 1], strategy.market_filter_days)
         for sid in sorted(st.positions):
             sec, pos = by_id[sid], st.positions[sid]
             if sid in st.pending or sec.ref.market not in open_m:
                 continue
             si = sec.scores.index.get(d)
             reason = None
-            if si is not None:
+            if si is not None and risk.may_sell_on_score(strategy, pos.held):
                 if sec.scores.ratings[si] in strategy.exit_ratings:
                     reason = "rating"
                 elif (
@@ -386,6 +407,19 @@ def simulate(
             if reason:
                 st.pending[sid] = _Pending("sell", d, reason)
                 st.orders.append(Order(d, sid, "sell", reason))
+        for m, rg in regimes.items():
+            if not rg.turned:
+                continue
+            held: dict[int, float] = {}
+            for sid in st.positions:
+                sec = by_id[sid]
+                if sec.ref.market != m or sid in st.pending:
+                    continue
+                si = sec.scores.index.get(d)
+                held[sid] = float(sec.scores.composite[si]) if si is not None else -math.inf
+            for sid in risk.trim(held, strategy.market_filter_sell_pct):
+                st.pending[sid] = _Pending("sell", d, "market")
+                st.orders.append(Order(d, sid, "sell", "market"))
 
         if k % strategy.rebalance_every == 0:
             selling = sum(1 for p in st.pending.values() if p.side == "sell")
@@ -396,6 +430,8 @@ def simulate(
                 for s in securities:
                     sid = s.ref.id
                     if s.ref.market not in open_m or sid in st.positions or sid in st.pending:
+                        continue
+                    if s.ref.market in regimes and regimes[s.ref.market].bad:
                         continue
                     si = s.scores.index.get(d)
                     if si is None or not s.member(d):
@@ -412,7 +448,13 @@ def simulate(
                         and (strategy.min_entry_score is None or comp >= strategy.min_entry_score)
                     ):
                         cands.append((-comp, -int(s.scores.confidence[si]), sid))
-                for _, _, sid in sorted(cands)[:slots]:
+                keep = [
+                    sid
+                    for sid in st.positions
+                    if st.pending.get(sid) is None or st.pending[sid].side != "sell"
+                ] + [sid for sid, p in st.pending.items() if p.side == "buy"]
+                ranked = [sid for _, _, sid in sorted(cands)]
+                for sid in risk.pick(ranked, slots, strategy, sector_of, keep):
                     st.pending[sid] = _Pending("buy", d, "entry")
                     st.orders.append(Order(d, sid, "buy", "entry"))
         prev_equity = equity

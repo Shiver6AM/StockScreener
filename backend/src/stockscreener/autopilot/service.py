@@ -194,15 +194,29 @@ async def _free_name(
     return out
 
 
+# The owner plans to trade in a TFSA: US dividends lose 15% to withholding tax there (A2)
+TFSA_WITHHOLDING_PCT = 15.0
+# The champion's starting rules use the bad-market rule (approved 2026-12-05); challengers
+# keep it only if the optimizer finds it helps on the design years
+START_MARKET_FILTER_DAYS = 200
+
+
 def _strategy(st: AutopilotSettings, base: StrategyConfig) -> StrategyConfig:
-    """The challenger's or champion's rules with the owner's cash and costs."""
+    """The challenger's or champion's rules with the owner's cash, costs and TFSA tax."""
     return base.model_copy(
         update={
             "initial_capital": st.starting_cash,
             "commission": st.commission,
             "slippage_bps": st.slippage_bps,
             "fx_fee_pct": st.fx_fee_pct,
+            "us_dividend_withholding_pct": TFSA_WITHHOLDING_PCT,
         }
+    )
+
+
+def starting_rules(horizon: str) -> StrategyConfig:
+    return default_strategy(horizon).model_copy(
+        update={"market_filter_days": START_MARKET_FILTER_DAYS, "market_filter_sell_pct": 50.0}
     )
 
 
@@ -253,7 +267,7 @@ async def ensure_champion(db: AsyncSession, st: AutopilotSettings, now: datetime
     if acct is None:
         pw = await scoring.get_profile(db, st.user_id, st.champion_profile_id or 0)
         acct = await _account(
-            db, st, "Autopilot champion", pw.profile.id, default_strategy(pw.config.horizon), now
+            db, st, "Autopilot champion", pw.profile.id, starting_rules(pw.config.horizon), now
         )
         st.champion_account_id = acct.id
         await note(
@@ -319,6 +333,7 @@ async def _optimizer_run(
         commission=st.commission,
         slippage_bps=st.slippage_bps,
         fx_fee_pct=st.fx_fee_pct,
+        us_dividend_withholding_pct=TFSA_WITHHOLDING_PCT,
         deep=True,
         deep_indicators=exp.deep_indicators,
     )

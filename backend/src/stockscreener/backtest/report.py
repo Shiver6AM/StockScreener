@@ -287,6 +287,7 @@ def portfolio_report(
             p.prices,
             p.scores,
             membership.get(p.ref.id),
+            p.sector,
         )
         for p in prepared
     ]

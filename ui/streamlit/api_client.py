@@ -252,6 +252,68 @@ class ApiClient:
         result: dict[str, Any] = self._request("GET", "/alerts/briefing", params=params)
         return result
 
+    # --- paper trading (Phase 7) --------------------------------------------------------
+    def paper_accounts(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", "/paper/accounts")
+        return result
+
+    def create_paper_account(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/paper/accounts", json=body)
+        return result
+
+    def paper_account(self, account_id: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", f"/paper/accounts/{account_id}")
+        return result
+
+    def update_paper_account(self, account_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("PATCH", f"/paper/accounts/{account_id}", json=body)
+        return result
+
+    def delete_paper_account(self, account_id: int) -> None:
+        self._request("DELETE", f"/paper/accounts/{account_id}")
+
+    def run_paper_account(self, account_id: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", f"/paper/accounts/{account_id}/run")
+        return result
+
+    def paper_orders(self, account_id: int) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", f"/paper/accounts/{account_id}/orders")
+        return result
+
+    def place_paper_order(self, account_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request(
+            "POST", f"/paper/accounts/{account_id}/orders", json=body
+        )
+        return result
+
+    def cancel_paper_order(self, order_id: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("DELETE", f"/paper/orders/{order_id}")
+        return result
+
+    def paper_performance(self, account_id: int) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", f"/paper/accounts/{account_id}/performance")
+        return result
+
+    def paper_strategy_defaults(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/paper/strategy-defaults")
+        return result
+
+    def journal(self, account_id: int | None = None) -> list[dict[str, Any]]:
+        params = {"account_id": account_id} if account_id else {}
+        result: list[dict[str, Any]] = self._request("GET", "/paper/journal", params=params)
+        return result
+
+    def add_journal(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/paper/journal", json=body)
+        return result
+
+    def update_journal(self, entry_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("PATCH", f"/paper/journal/{entry_id}", json=body)
+        return result
+
+    def delete_journal(self, entry_id: int) -> None:
+        self._request("DELETE", f"/paper/journal/{entry_id}")
+
     # --- scoring models ------------------------------------------------------------------
     def models(self) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = self._request("GET", "/models")

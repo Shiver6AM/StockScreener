@@ -734,7 +734,7 @@ def _why(sc: ScoreToday | None, summary: dict[str, Any] | None, day: date) -> st
     ]
     top = (summary or {}).get("top") or []
     if isinstance(top, list) and top:
-        lines.append("Biggest drivers:")
+        lines.append("\nBiggest drivers:\n")
         for t in top[:5]:
             if isinstance(t, dict):
                 lines.append(
@@ -1015,7 +1015,7 @@ async def performance(db: AsyncSession, user_id: int, account_id: int) -> dict[s
                 r = fx.rate(sec.currency, acct.base_currency, at)
                 if r is not None:
                     series.append((d, float(close) * r))
-            base_pts = [v for d, v in series if d <= start]
+            base_pts = [v for d, v in series if d < start]  # the close before day one
             if not base_pts and series:
                 base_pts = [series[0][1]]
             if base_pts:

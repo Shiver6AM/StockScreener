@@ -9,6 +9,7 @@ from page_backtest import backtest_page
 from page_models import models_page
 from page_news import news_page, sources_page
 from page_optimizer import optimizer_page
+from page_paper import paper_page
 from page_research import research_page
 from page_screener import screener_page
 from page_social import social_page
@@ -181,6 +182,7 @@ else:
         "sources": st.Page(sources_page, title="News sources", icon="🗞️", url_path="sources"),
         "social": st.Page(social_page, title="Social", icon="💬", url_path="social"),
         "alerts": st.Page(alerts_page, title="Alerts", icon="🔔", url_path="alerts"),
+        "paper": st.Page(paper_page, title="Paper trading", icon="💼", url_path="paper"),
         "glossary": st.Page(glossary_page, title="Glossary", icon="📖", url_path="glossary"),
         "status": st.Page(status_page, title="System status", icon="🩺", url_path="status"),
     }

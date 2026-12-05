@@ -461,6 +461,23 @@ async def score_universe_job(ctx: dict[str, Any]) -> dict[str, Any]:
 
     async with track_job("score_universe") as job, get_sessionmaker()() as db:
         job.details.update(await score_universe(db, await tracked_securities(db)))
+    # Rating-change and score alerts right away, instead of at the next 15-minute run
+    if ctx.get("redis") is not None:
+        await ctx["redis"].enqueue_job("evaluate_alerts")
+    return job.details
+
+
+async def evaluate_alerts(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Raise new alerts from every user's rules, queue due briefings, deliver to Discord."""
+    from stockscreener.alerts.service import run_alerts
+
+    async with track_job("evaluate_alerts") as job, get_sessionmaker()() as db:
+        res = await run_alerts(db)
+        errors = res.pop("errors", {})
+        job.details.update(res)
+        if isinstance(errors, dict):
+            for uid, err in list(errors.items())[:20]:
+                job.warn(f"user {uid}: {err}")
         return job.details
 
 

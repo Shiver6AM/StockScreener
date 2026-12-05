@@ -1,6 +1,6 @@
 """ORM models. Keep in sync with Alembic migrations (`alembic check` runs in tests)."""
 
-from datetime import date, datetime
+from datetime import date, datetime, time
 
 from sqlalchemy import (
     BigInteger,
@@ -13,6 +13,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    Time,
     UniqueConstraint,
     func,
 )
@@ -767,3 +768,72 @@ class OptimizerRun(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AlertSettings(Base):
+    """A user's alert delivery settings (Phase 7). The webhook URL is a secret: the API only
+    ever shows a masked form of it."""
+
+    __tablename__ = "alert_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    discord_webhook_url: Mapped[str | None] = mapped_column(Text)
+    timezone: Mapped[str] = mapped_column(String(64), server_default="America/Toronto")
+    quiet_start: Mapped[time | None] = mapped_column(Time)
+    quiet_end: Mapped[time | None] = mapped_column(Time)
+    max_per_hour: Mapped[int] = mapped_column(Integer, server_default="6")
+    briefing_enabled: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    briefing_hour: Mapped[int] = mapped_column(Integer, server_default="8")  # local time
+    # Model used by the briefing (None = the user's default model)
+    briefing_profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="SET NULL")
+    )
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AlertRule(Base):
+    """One alert rule. `params` follows the kind's model in `alerts/rules.py`; the rule
+    watches one watchlist, or all of the user's watchlists when `watchlist_id` is empty."""
+
+    __tablename__ = "alert_rules"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    params: Mapped[dict[str, object]] = mapped_column(JSONB)
+    watchlist_id: Mapped[int | None] = mapped_column(
+        ForeignKey("watchlists.id", ondelete="CASCADE")
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AlertEvent(Base):
+    """An alert raised for a user (also the daily briefing). `key` names the fact it is about;
+    it is unique per user, so a fact alerts once. Status: pending -> sent | expired | failed."""
+
+    __tablename__ = "alert_events"
+    __table_args__ = (
+        UniqueConstraint("user_id", "key", name="uq_alert_events_user_id_key"),
+        Index("ix_alert_events_user_id_status", "user_id", "status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    rule_id: Mapped[int | None] = mapped_column(ForeignKey("alert_rules.id", ondelete="SET NULL"))
+    security_id: Mapped[int | None] = mapped_column(ForeignKey("securities.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(32))
+    key: Mapped[str] = mapped_column(String(200))
+    title: Mapped[str] = mapped_column(String(500))
+    body: Mapped[str | None] = mapped_column(Text)
+    url: Mapped[str | None] = mapped_column(String(1000))
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))  # fact known at
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    status: Mapped[str] = mapped_column(String(10), server_default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, server_default="0")
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(String(300))

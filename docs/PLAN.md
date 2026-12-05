@@ -102,10 +102,10 @@
 
 ## Phase 6: Social + credibility
 
-- [ ] Reddit adapter (configurable subreddits, including r/CanadianInvestor); StockTwits if free access exists
-- [ ] Bot/spam/pump detection heuristics
-- [ ] Source and author credibility scoring (weekly job) + leaderboard UI
-- [ ] Social sentiment signals in the model (low default weight for Long-term)
+- [x] Reddit adapter (configurable subreddits, including r/CanadianInvestor); StockTwits if free access exists (it doesn't: sign-ups closed; ADR 0013)
+- [x] Bot/spam/pump detection heuristics
+- [x] Source and author credibility scoring (weekly job) + leaderboard UI
+- [x] Social sentiment signals in the model (low default weight for Long-term)
 
 ## Phase 7: Alerts, paper trading, portfolio
 

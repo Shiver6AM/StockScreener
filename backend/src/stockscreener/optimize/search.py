@@ -46,6 +46,7 @@ from stockscreener.optimize.rules import (
 )
 from stockscreener.optimize.weights import comp_col
 from stockscreener.research.config import Splits
+from stockscreener.scoring.catalog import NO_HISTORY_CATEGORIES
 from stockscreener.scoring.config import ModelConfig, Thresholds
 
 Progress = Callable[[float, str], None]
@@ -91,11 +92,13 @@ def for_history(config: ModelConfig) -> ModelConfig:
     is measured on technicals and fundamentals where they exist, and the rule still applies.
     The composite is unchanged (a missing category already counts for nothing). The
     suggested model keeps its news weights for live use."""
-    if config.category_weight("news") <= 0:
-        return config
     cats = dict(config.categories)
-    cats["news"] = cats["news"].model_copy(update={"weight": 0.0})
-    return config.model_copy(update={"categories": cats})
+    changed = False
+    for cat in NO_HISTORY_CATEGORIES:  # social likewise (Reddit posts are kept from now on)
+        if config.category_weight(cat) > 0:
+            cats[cat] = cats[cat].model_copy(update={"weight": 0.0})
+            changed = True
+    return config.model_copy(update={"categories": cats}) if changed else config
 
 
 def permissive(config: ModelConfig, entries: list[float]) -> ModelConfig:

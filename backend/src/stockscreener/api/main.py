@@ -13,6 +13,7 @@ from stockscreener.api.routers import (
     research,
     scoring,
     securities,
+    social,
     system,
     watchlists,
 )
@@ -33,6 +34,7 @@ def create_app() -> FastAPI:
     app.include_router(system.router)
     app.include_router(fundamentals.router)
     app.include_router(news.router)
+    app.include_router(social.router)
     app.include_router(scoring.router)
     app.include_router(backtests.router)
     app.include_router(research.router)

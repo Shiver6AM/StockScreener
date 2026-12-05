@@ -212,6 +212,10 @@ def signal_label(signal_type: str) -> str:
         from stockscreener.news.signals import NEWS_SIGNALS
 
         return NEWS_SIGNALS.get(signal_type, signal_type)
+    if signal_type.startswith("social."):
+        from stockscreener.social.signals import SOCIAL_SIGNALS
+
+        return SOCIAL_SIGNALS.get(signal_type, signal_type)
     if signal_type.startswith("event.news_"):
         from stockscreener.news.events import EVENT_BY_KEY
 

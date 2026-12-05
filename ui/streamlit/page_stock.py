@@ -7,6 +7,7 @@ from guide import chart_insights, guide_button, signal_insights
 from page_fundamentals import earnings_section, fundamentals_section, insiders_section
 from page_news import news_section
 from page_score import score_section, score_summary
+from page_social import social_section
 
 import streamlit as st
 
@@ -112,6 +113,7 @@ def stock_page() -> None:
             "📈 Chart & technicals",
             "📊 Fundamentals",
             "📰 News",
+            "💬 Social",
             "👤 Insiders",
             "📅 Earnings",
         ]
@@ -126,8 +128,10 @@ def stock_page() -> None:
     with tabs[3]:
         news_section(symbol)
     with tabs[4]:
-        insiders_section(symbol)
+        social_section(symbol)
     with tabs[5]:
+        insiders_section(symbol)
+    with tabs[6]:
         earnings_section(symbol)
 
 

@@ -367,7 +367,7 @@ def _rules_tab(draft: dict[str, Any], pid: int, ep: int) -> None:
     )
     f = draft.setdefault("freshness", {})
     st.subheader("Ignore readings older than (days)")
-    c = st.columns(3)
+    c = st.columns(4)
     f["technical_days"] = int(
         c[0].number_input("Technical", 1, 60, int(f.get("technical_days", 7)), key=f"f1_{pid}_{ep}")
     )
@@ -378,6 +378,9 @@ def _rules_tab(draft: dict[str, Any], pid: int, ep: int) -> None:
     )
     f["news_days"] = int(
         c[2].number_input("News", 1, 60, int(f.get("news_days", 14)), key=f"f3_{pid}_{ep}")
+    )
+    f["social_days"] = int(
+        c[3].number_input("Social", 1, 60, int(f.get("social_days", 5)), key=f"f4_{pid}_{ep}")
     )
 
 

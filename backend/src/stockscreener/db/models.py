@@ -501,6 +501,128 @@ class NewsItemLink(Base):
     method: Mapped[str] = mapped_column(String(16))  # provider|cashtag|exchange|name
 
 
+class SocialSource(Base):
+    """A community on a social platform (e.g. r/stocks). Shared; admins edit it."""
+
+    __tablename__ = "social_sources"
+    __table_args__ = (
+        UniqueConstraint("platform", "community", name="uq_social_sources_platform_community"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    platform: Mapped[str] = mapped_column(String(20))  # reddit
+    community: Mapped[str] = mapped_column(String(100))  # subreddit name, without r/
+    region: Mapped[str] = mapped_column(String(8), default="US")  # US | CA | GLOBAL
+    weight: Mapped[float] = mapped_column(Float, default=1.0, server_default="1")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    credibility: Mapped[float | None] = mapped_column(Float)  # latest weekly score (0..1)
+    credibility_weight: Mapped[float | None] = mapped_column(Float)
+    calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_fetched_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_status: Mapped[str | None] = mapped_column(String(300))
+    consecutive_failures: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    items_total: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SocialAuthor(Base):
+    """A social account. `credibility*` = latest weekly track record; `weight_override`
+    (admin) replaces the credibility weight; `muted` drops the account's posts."""
+
+    __tablename__ = "social_authors"
+    __table_args__ = (
+        UniqueConstraint("platform", "handle", name="uq_social_authors_platform_handle"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    platform: Mapped[str] = mapped_column(String(20))
+    handle: Mapped[str] = mapped_column(String(100))
+    account_created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    karma: Mapped[int | None] = mapped_column(Integer)
+    info_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    first_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    posts_total: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    flagged_total: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    credibility: Mapped[float | None] = mapped_column(Float)
+    credibility_weight: Mapped[float | None] = mapped_column(Float)
+    calls: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    weight_override: Mapped[float | None] = mapped_column(Float)
+    muted: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+
+
+class SocialPost(Base):
+    """A post. `available_at` = when it was posted (never after we first saw it)."""
+
+    __tablename__ = "social_posts"
+    __table_args__ = (
+        UniqueConstraint("platform", "external_id", name="uq_social_posts_platform_external_id"),
+        Index("ix_social_posts_available_at", "available_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    platform: Mapped[str] = mapped_column(String(20))
+    external_id: Mapped[str] = mapped_column(String(40))
+    source_id: Mapped[int] = mapped_column(
+        ForeignKey("social_sources.id", ondelete="CASCADE"), index=True
+    )
+    author_id: Mapped[int | None] = mapped_column(
+        ForeignKey("social_authors.id", ondelete="SET NULL"), index=True
+    )
+    url: Mapped[str] = mapped_column(String(500))
+    title: Mapped[str] = mapped_column(String(300))
+    body: Mapped[str | None] = mapped_column(Text)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ingested_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    votes: Mapped[int | None] = mapped_column(Integer)
+    comments: Mapped[int | None] = mapped_column(Integer)
+    simhash: Mapped[int] = mapped_column(BigInteger)
+    sentiment: Mapped[float | None] = mapped_column(Float)
+    sentiment_confidence: Mapped[float | None] = mapped_column(Float)
+    sentiment_model: Mapped[str | None] = mapped_column(String(20))
+    spam_score: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    spam_flags: Mapped[list[str] | None] = mapped_column(JSONB)
+
+
+class SocialPostLink(Base):
+    __tablename__ = "social_post_links"
+    __table_args__ = (Index("ix_social_post_links_security_id", "security_id"),)
+
+    post_id: Mapped[int] = mapped_column(
+        ForeignKey("social_posts.id", ondelete="CASCADE"), primary_key=True
+    )
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    relevance: Mapped[float] = mapped_column(Float)
+    method: Mapped[str] = mapped_column(String(16))  # cashtag|ticker|exchange|name
+
+
+class SocialCredibility(Base):
+    """Weekly credibility snapshots (kept, so signals for a past day use the weights known
+    then: no look-ahead)."""
+
+    __tablename__ = "social_credibility"
+    __table_args__ = (
+        Index("ix_social_credibility_kind_entity_id", "kind", "entity_id", "computed_at"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    kind: Mapped[str] = mapped_column(String(10))  # author | source
+    entity_id: Mapped[int] = mapped_column(Integer)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    calls: Mapped[int] = mapped_column(Integer)
+    right: Mapped[int] = mapped_column(Integer)
+    hit_rate: Mapped[float] = mapped_column(Float)
+    score: Mapped[float] = mapped_column(Float)
+    avg_excess: Mapped[float] = mapped_column(Float)
+    weight: Mapped[float] = mapped_column(Float)
+
+
 class ModelProfile(Base):
     """A user's named scoring model. Its settings live in versions (never overwritten)."""
 

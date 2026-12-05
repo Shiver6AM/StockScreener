@@ -15,6 +15,7 @@ from stockscreener.fundamentals.signals import (
 )
 from stockscreener.news.events import NEWS_EVENTS
 from stockscreener.news.signals import NEWS_SIGNALS
+from stockscreener.social.signals import SOCIAL_SIGNALS
 from stockscreener.technicals.indicators import INDICATORS
 from stockscreener.technicals.patterns import CANDLESTICKS, EVENTS
 from stockscreener.technicals.signals import CONTINUOUS
@@ -46,6 +47,7 @@ def test_glossary_covers_everything_shown() -> None:
         | {f"metric:{k}" for k, _, _ in SNAPSHOT_METRICS + VALUATION_METRICS}
         | {f"signal:{k}" for k in NEWS_SIGNALS}
         | {f"event:news_{e.key}" for e in NEWS_EVENTS}
+        | {f"signal:{k}" for k in SOCIAL_SIGNALS}
     )
     missing = sorted(required - _covered())
     assert not missing, f"Add glossary entries (covers:) for: {missing}"

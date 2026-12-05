@@ -62,6 +62,18 @@ class Settings(BaseSettings):
     news_sentiment_model: Literal["finbert", "lexicon"] = "finbert"
     news_yahoo_max_tickers: int = Field(default=80, ge=0)
 
+    # Social (Phase 6). Reddit's Data API needs an app approved by Reddit (free for personal,
+    # non-commercial use); without keys the public RSS feeds are read (no votes or account
+    # details, so fewer spam checks). "off" stops Reddit entirely.
+    reddit_mode: Literal["auto", "api", "rss", "off"] = "auto"
+    reddit_client_id: str = ""
+    reddit_client_secret: SecretStr | None = None
+    reddit_user_agent: str = "linux:stockscreener:0.1 (personal research tool)"
+    social_posts_per_community: int = Field(default=100, ge=10, le=100)
+    social_author_lookups: int = Field(default=30, ge=0)  # account-age checks per run (API)
+    # No social signals for companies smaller than this (pump-and-dump territory); 0 = off
+    social_min_market_cap_usd: float = Field(default=300_000_000, ge=0)
+
 
 @lru_cache
 def get_settings() -> Settings:

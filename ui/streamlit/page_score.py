@@ -8,7 +8,7 @@ from guide import guide_button, score_insights
 
 import streamlit as st
 
-CATEGORY_ICONS = {"technical": "📈", "fundamental": "📊", "news": "📰"}
+CATEGORY_ICONS = {"technical": "📈", "fundamental": "📊", "news": "📰", "social": "💬"}
 
 
 def score_summary(symbol: str, profile_id: int | None) -> dict[str, Any] | None:

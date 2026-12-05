@@ -309,6 +309,56 @@ mood of the previous three days, day by day.
 - Smaller (especially Canadian) companies get less coverage. You can add sources on the **News
   sources** page.
 
+<!-- section: social | title: Social -->
+### What you're looking at
+Recent **Reddit posts** about this stock, from investing communities such as r/stocks,
+r/investing, r/wallstreetbets, r/SecurityAnalysis and r/CanadianInvestor. Each post gets a
+**tone from −1 (bearish) to +1 (bullish)**, worked out the same way as for news. The bar chart
+shows the average tone of the previous three days.
+
+### How to read it
+- Not every account counts the same. Each account (and each community) has a **track record**:
+  how often its bullish or bearish posts were followed by the stock beating or lagging the market
+  over the next week. Good records count up to twice as much, poor ones as little as a quarter.
+  New accounts start at normal weight.
+- Posts get **warnings** (⚠️) for signs of spam or hype: a brand-new account, very low karma, pump
+  wording ("to the moon", "load up"), a title in capitals, many tickers at once, or a near-copy of
+  another account's post. Posts with several warnings are **ignored**; others count less.
+- A **pump warning** appears when chatter suddenly jumps well above normal, mostly from flagged
+  posts or poor-record accounts, while the tone is bullish. It pulls the score down.
+- Small companies (under about $300 million, adjustable by the admin) get **no social signals**:
+  that's where coordinated hype is easiest.
+
+### What to look for
+- A **change in tone** that holds over several days, backed by accounts with good records.
+- Chatter much higher than usual, together with news or a price move that explains it.
+
+### Watch out for
+- Reddit reacts to price moves more often than it predicts them.
+- A crowd can be loud and wrong; treat social as a weak signal next to the chart and the finances.
+- Without Reddit API keys the app reads Reddit's public feeds, which don't show votes or account
+  age, so fewer spam checks run.
+
+<!-- section: social.page | title: Social page -->
+### What you're looking at
+Three tabs: **Recent posts** about tracked stocks, the **Leaderboard** of accounts and communities
+by track record, and the **Communities** the app reads.
+
+### How to read it
+- **Track record** is the share of an account's clear bullish or bearish calls that turned out
+  right over the next 5 trading days, compared with the market (S&P 500 for US stocks, TSX 60 for
+  Canadian ones). It's pulled toward 50% for accounts with few calls, so a lucky streak of three
+  doesn't put anyone on top. It's recomputed every Sunday.
+- **Weight used** is how much the account counts in the social signals: from its track record, or
+  the admin's override.
+- Admins can **mute** an account (its posts are ignored), set an **override** weight, switch
+  communities on or off, change their weight, or add a subreddit.
+
+### Watch out for
+- A good record over a few dozen calls can still be luck.
+- Past posts keep the weight known when they were made, so a backtest never uses a record that
+  was only known later.
+
 <!-- section: score.overview | title: The rating -->
 ### What you're looking at
 One number from 0 to 100 that sums up **everything the app tracks about this stock**: the chart,
@@ -410,6 +460,9 @@ the ratings start, and the rules that can hold a rating back.
   - *Minimum confidence*: low-confidence scores are rated Hold.
 - **News sources and authors**: boost or mute them for this model only. Admins set the
   default weights for everyone on the News sources page.
+- **Social** (Reddit) is its own category. Models saved before it existed have it at 0 (off);
+  raise its weight to use it. Accounts and communities are weighted by their track record on
+  the **Social** page.
 
 ### What to look for
 - The **preview** table shows how your watchlist would score with the unsaved settings, next to
@@ -954,6 +1007,30 @@ investigations, leadership changes, layoffs, new share sales (*offerings*, which
 shareholders), bankruptcy risk and product recalls. Hopeful or warning events become signals on
 the day they're published; neutral ones (takeovers, leadership changes, layoffs) are shown as
 labels only.
+
+<!-- term: social_sentiment | title: Social sentiment (3 and 7 days) | group: Social | covers: signal:social.sentiment_3d, signal:social.sentiment_7d -->
+The average tone of Reddit posts about the stock over the last 3 or 7 days, from −1 (bearish) to
++1 (bullish). Each post counts by how relevant it is to the stock, the community's weight and
+track record, the account's track record, and fewer points for spam warnings. Posts made after a
+day's close count from the next day.
+
+<!-- term: social_buzz | title: Social chatter vs normal | group: Social | covers: signal:social.buzz -->
+The number of posts in the last 3 days compared with the usual rate over the 30 days before.
+Unusually heavy chatter counts in the direction of its tone: lots of bullish posts is positive,
+lots of bearish ones negative.
+
+<!-- term: pump_risk | title: Pump warning | group: Social | covers: signal:social.pump_risk -->
+A warning that only ever pulls a score down (0 to −1). It fires when bullish chatter jumps to at
+least three times normal (with at least 5 posts), and at least half of it comes from posts with
+spam warnings or from accounts with a poor track record. That pattern is typical of
+*pump-and-dump* schemes, where a group hypes a stock to sell it to the people who buy in.
+
+<!-- term: social_credibility | title: Track record (credibility) | group: Social | covers: social:credibility, social:spam -->
+How often an account's or community's clear calls were right: after a bullish post, did the stock
+beat the market over the next 5 trading days; after a bearish one, did it lag? The share of right
+calls is pulled toward 50% as if every account started with 5 right and 5 wrong, so few calls mean
+little. It sets the account's weight in the signals (from 0.25 to 2). Spam warnings are separate:
+new accounts, low karma, pump wording, capitals, many tickers, copied posts.
 
 <!-- term: composite_score | title: Composite score and rating | group: Rating | covers: score:composite, score:rating -->
 One number from 0 to 100 that combines the chart, the company's finances and the news, using the

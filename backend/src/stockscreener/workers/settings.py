@@ -29,6 +29,8 @@ from stockscreener.workers.jobs import (
     sec_daily,
     sector_history,
     signals_all,
+    social_credibility,
+    social_ingest,
     sync_universes,
     yahoo_fundamentals,
 )
@@ -73,6 +75,8 @@ class WorkerSettings:
         backfill_security,
         bootstrap,
         news_ingest,
+        social_ingest,
+        social_credibility,
         sec_daily,
         yahoo_fundamentals,
         analyst_snapshots,
@@ -96,6 +100,9 @@ class WorkerSettings:
         cron(sec_daily, hour=19, minute=30, timeout=6 * 3600),
         # News every 30 minutes, 06:05-22:35 Toronto time
         cron(news_ingest, hour=set(range(6, 23)), minute={5, 35}, timeout=1800),
+        # Reddit hourly, around the clock (posts arrive at night too); credibility on Sundays
+        cron(social_ingest, minute=50, timeout=1800),
+        cron(social_credibility, weekday=6, hour=12, minute=15, timeout=1800),
         cron(yahoo_fundamentals, weekday=5, hour=7, minute=20, timeout=4 * 3600),  # Saturdays
         # Scores after the evening price/signal/SEC updates, and after Saturday's fundamentals
         cron(score_universe_job, weekday=WEEKDAYS, hour=21, minute=45, timeout=2 * 3600),

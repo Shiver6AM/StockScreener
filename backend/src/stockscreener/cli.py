@@ -154,6 +154,18 @@ def data_news() -> None:
     _run_job("news_ingest")
 
 
+@data_app.command("social")
+def data_social() -> None:
+    """Fetch Reddit posts now and refresh social signals."""
+    _run_job("social_ingest")
+
+
+@data_app.command("social-credibility")
+def data_social_credibility() -> None:
+    """Recompute social account and community credibility now."""
+    _run_job("social_credibility")
+
+
 @data_app.command("signals")
 def data_signals() -> None:
     """Recompute technical signals for tracked securities."""

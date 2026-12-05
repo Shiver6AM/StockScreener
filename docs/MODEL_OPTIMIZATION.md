@@ -127,6 +127,13 @@ MB. It fits the Oracle server.
     Tiingo's ticker list has end dates; EODHD and FMP advertise delisted data on free tiers);
   - report **coverage per year** (share of that year's real members we have prices for) and
     only use years with roughly 95% coverage or better. The rest get a warning, not trust.
+- **As built (R7, 2026-12-05, ADR 0011):** membership from the fja05680/sp500 snapshots (MIT,
+  1996 onward) rolled forward with Wikipedia's "Historical components of the S&P 500" change
+  table (the main list's table moved there in August 2026); ticker changes merged onto one
+  company; former members' prices from Yahoo, then Tiingo's free tier (delisted tickers) at
+  up to 400 symbols a month; coverage per year in backtests, research and optimizer reports.
+  `stockscreener data history` runs it now; it also runs every Sunday, and the price backfill
+  nightly until done.
 
 ### 4c. Data that only exists going forward: **start collecting now**
 
@@ -311,7 +318,7 @@ research aid rather than a trading signal.
 | R5 | ✅ *Built 2026-12-03.* **Optimizer** (steps 3–5): weight methods, rule grid with heat-maps, trial ledger, deflated Sharpe, PBO. Writes the result as a **new model version** (never overwriting) | The systematic loop, with the guard-rails built in | Large |
 | R6 | **Holdout lock**: the app refuses to show holdout-period results until you deliberately unlock them once, and records that you did | Protects you from peeking | Small |
 | R0 | ✅ *Built 2026-12-02.* **Fixes to the shipped Backtest Lab** (§11): overlap-corrected t-stats in "What worked", an equal-weighted benchmark next to SPY/XIU | Today's numbers read correctly | Small |
-| R7 | **Survivorship fix** (§4b): removed index members, delisted prices, coverage per year | Required before trusting pre-2016 years | Medium |
+| R7 | *Approved and built 2026-12-05 (ADR 0011).* **Survivorship fix** (§4b): removed index members, delisted prices, coverage per year | Required before trusting pre-2016 years | Medium |
 | R8 | ✅ *Built 2026-12-03 (research kit).* **Machine-learning model in the research kit** (§10): gradient boosting on the research dataset, refit year by year, compared with the simple models | Shows how much a nonlinear model adds and which signal combinations matter | Medium |
 | R10 | *Approved 2026-12-04. R10a and R10b built 2026-12-04.* **Deep search** (§12): one-knob-at-a-time sensitivity and a broad search over technical group/signal weights, the technical/fundamental split and half-lives (R10a), then indicator settings moved into the model and swept (R10b), all judged by the same design-years-only checks | Shows how each knob changes results and finds the best balance inside technical, without fooling ourselves | Large |
 | R9 | *Optional, needs LLM opt-in*: score headlines with Claude alongside FinBERT, on forward data only, within the spend cap | Tests whether a stronger language model reads news better | Small |
@@ -415,8 +422,8 @@ Code in `backend/src/stockscreener/research/`; ADR `docs/decisions/0007-research
 - **Outputs** (`report.py`): `report.md` and `summary.json` (shrinks itself below 30 KB),
   plus `suggested_model.json`. The trial count (finished backtests + research runs) is in
   both.
-- **Not built yet:** the holdout lock (R6), the survivorship fix (R7), new signals (R3),
-  indicator-setting search (R10b).
+- **Not built yet:** the holdout lock (R6) and new signals (R3). The survivorship fix (R7)
+  and the indicator-setting search (R10b) were built later.
 
 ### 10b. The optimizer (R5), as built (2026-12-03)
 
@@ -631,8 +638,8 @@ variant captures in `optimize/panel.py`. Differences from the plan above:
 
 - **Overfitting.** The best of thousands of combinations will look great on past data
   mostly by luck. The checks will reject many results. That's expected and is the point.
-- **Survivorship.** Until R7, the stock list is today's index members, which flatters
-  pre-2016 years. R7 first would make the search more trustworthy.
+- **Survivorship.** Fixed by R7 (2026-12-05) for the S&P 500: check the coverage per year.
+  The TSX 60 still uses today's members.
 - **Where the gains are.** The research (§2, §11) suggests better signals (R3) usually
   add more than finer weights. A broad search mainly shows where the plateaus are.
 - **Compute.** R10a fits comfortably overnight on the Oracle server. R10b is heavier and

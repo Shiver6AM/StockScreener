@@ -260,3 +260,30 @@ def test_price_series_skips_bars_without_a_usable_close() -> None:
     ps = price_series(bars)
     assert bad_day not in ps.index and len(ps.dates) == n - 1
     assert all(math.isfinite(x) for x in [*ps.open, *ps.high, *ps.low, *ps.close])
+
+
+def test_survivorship_notes_follow_the_membership_history() -> None:
+    cfg = swing_default()
+    w = world()
+    prepared = prepare_all(w, cfg)
+    bench = {m: price_series(b) for m, b in w.benchmarks.items()}
+    spec = BacktestSpec(
+        profile_id=1,
+        start=BT_START,
+        end=BT_END,
+        universe="sp500",
+        strategy=StrategyConfig(min_confidence=0, max_positions=2),
+    )
+    years = [{"year": 2020, "members": 500, "with_prices": 450, "coverage": 0.9}]
+    mem = {"history": True, "years": years, "warning": "Prices are missing for some (test)"}
+
+    def notes(ctx: RunContext) -> dict[str, str]:
+        rep = portfolio_report(prepared, w.membership, bench, FxTable(w.fx), spec, cfg, ctx)
+        assert ctx.membership is None or rep["coverage"]["membership"] == years  # type: ignore[index]
+        return {x["text"]: x["level"] for x in rep["warnings"]}  # type: ignore[attr-defined]
+
+    without = notes(RunContext())
+    assert any("aren't included" in t for t in without)
+    with_history = notes(RunContext(membership=mem))
+    assert any("real past members" in t for t in with_history)
+    assert with_history["Prices are missing for some (test)"] == "caution"

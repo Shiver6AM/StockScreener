@@ -17,6 +17,7 @@ from stockscreener.backtest.service import json_safe, load_benchmarks
 from stockscreener.config import get_settings
 from stockscreener.db.models import ModelProfile, OptimizerRun, ResearchRun
 from stockscreener.ingestion.fundamental_signals import load_fx
+from stockscreener.ingestion.membership_history import load_coverage
 from stockscreener.optimize.config import OptimizerSpec
 from stockscreener.optimize.panel import run_pass
 from stockscreener.optimize.pipeline import Context, after_pass1, finish, sim_data
@@ -154,6 +155,7 @@ async def execute(db: AsyncSession, run_id: int) -> None:
             )
             if "error" in res:
                 raise ResearchError(res["error"])
+            res["membership"] = await load_coverage(db, ctx.spec.universe, ctx.start, ctx.end)
             model = await _config_name(db, run)
             total = await count_trials(db, run.user_id) + res["trials"]
             run.summary = json_safe(build_summary(res, run.spec, model, total))

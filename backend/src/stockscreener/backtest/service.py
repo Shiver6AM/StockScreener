@@ -42,6 +42,7 @@ from stockscreener.db.models import (
     WatchlistItem,
 )
 from stockscreener.ingestion.fundamental_signals import load_facts, load_fx, load_trades
+from stockscreener.ingestion.membership_history import load_coverage
 from stockscreener.markets import MARKETS, Market, parse_symbol
 from stockscreener.news.signals import NEWS_EVENT_PREFIX
 from stockscreener.prices import load_bars
@@ -318,6 +319,7 @@ async def execute(db: AsyncSession, run_id: int) -> None:
             await progress(0.92, "Simulating and measuring")
             ctx = await _context(db, run, spec, len(secs))
             ctx.names = {s.id: s.name for s in secs}
+            ctx.membership = await load_coverage(db, spec.universe, spec.start, spec.end)
             if spec.mode == "portfolio":
                 results = portfolio_report(prepared, membership, benchmarks, fx, spec, config, ctx)
             elif spec.mode == "event_study":

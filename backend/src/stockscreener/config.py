@@ -34,8 +34,17 @@ class Settings(BaseSettings):
     discord_admin_webhook_url: SecretStr | None = None
 
     # Market data
-    tiingo_api_key: SecretStr | None = None  # optional; US prices via Tiingo when set
+    tiingo_api_key: SecretStr | None = None  # optional; prices of former index members (R7)
+    # Also use Tiingo as the main source of daily US prices. Its free tier can't serve the
+    # whole S&P 500 every day (50 requests an hour), so this needs a paid plan.
+    tiingo_daily: bool = False
     price_history_years: int = Field(default=20, ge=1, le=30)
+    # Former S&P 500 members (R7): Tiingo's free tier allows about 500 different symbols a
+    # month and 50 requests an hour. Prices are looked for at most this many symbols a month
+    # (and per daily run), spaced this many seconds apart.
+    backfill_tiingo_monthly: int = Field(default=400, ge=0)
+    backfill_tiingo_per_run: int = Field(default=40, ge=0)
+    backfill_tiingo_interval: float = Field(default=75.0, ge=0)
     signal_history_days: int = Field(default=400, ge=30)  # continuous signals kept (calendar)
     # Worker processes a backtest uses to rebuild and score stocks (1 = in the worker itself)
     backtest_workers: int = Field(default=2, ge=1, le=16)

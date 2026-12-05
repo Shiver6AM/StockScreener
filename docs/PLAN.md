@@ -189,7 +189,11 @@ Plan and research in `docs/MODEL_OPTIMIZATION.md`. Pieces need approval one by o
   Indicators tab, live recompute for non-default settings, `deep_indicators` option (Optimizer
   page checkbox, `--deep-indicators`), per-option variant captures, look-ahead tests (ADR
   0010) — 2026-12-04
-- [ ] R3, R6, R7, R9: not approved yet
+- [x] R7 survivorship fix: past S&P 500 membership since 1996 (fja05680/sp500 + Wikipedia
+  changes), former members as securities, price backfill (Yahoo, then Tiingo free tier),
+  coverage per year in backtests/research/optimizer, `data history` / `data former-prices`
+  (ADR 0011) — 2026-12-05
+- [ ] R3, R6, R9: not approved yet
 
 ## Working agreements
 

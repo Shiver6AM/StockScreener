@@ -100,6 +100,18 @@ def data_universes() -> None:
     _run_job("sync_universes")
 
 
+@data_app.command("history")
+def data_history() -> None:
+    """Rebuild past S&P 500 membership (R7), then look for former members' prices."""
+    _run_job("membership_history")
+
+
+@data_app.command("former-prices")
+def data_former_prices() -> None:
+    """Look for prices of former S&P 500 members (Yahoo, then Tiingo within its limits)."""
+    _run_job("former_prices")
+
+
 @data_app.command("prices")
 def data_prices() -> None:
     """Fetch new daily prices for tracked securities, then recompute signals."""

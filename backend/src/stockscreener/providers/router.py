@@ -71,6 +71,10 @@ def default_router() -> PriceRouter:
     settings = get_settings()
     yahoo = YahooPriceProvider()
     us: list[PriceProvider] = [yahoo]
-    if settings.tiingo_api_key and settings.tiingo_api_key.get_secret_value():
+    if (
+        settings.tiingo_daily
+        and settings.tiingo_api_key
+        and settings.tiingo_api_key.get_secret_value()
+    ):
         us = [TiingoPriceProvider(settings.tiingo_api_key.get_secret_value()), yahoo]
     return PriceRouter({Market.US: us, Market.TSX: [yahoo]})

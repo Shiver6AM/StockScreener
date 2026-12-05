@@ -24,6 +24,7 @@ from stockscreener.ingestion.fundamentals import (
     update_yahoo_statements,
 )
 from stockscreener.ingestion.fx import ingest_fx
+from stockscreener.ingestion.membership_history import backfill_prices, import_history
 from stockscreener.ingestion.news import ingest_news, securities_with_recent_news
 from stockscreener.ingestion.news_signals import compute_news_signals
 from stockscreener.ingestion.prices import ingest_prices
@@ -35,9 +36,12 @@ from stockscreener.markets import display_symbol
 from stockscreener.notify import notify_admin
 from stockscreener.providers.bankofcanada import BankOfCanadaFx
 from stockscreener.providers.base import ProviderError
+from stockscreener.providers.index_history import IndexHistory
 from stockscreener.providers.router import default_router
 from stockscreener.providers.sec import SecClient
+from stockscreener.providers.tiingo import TiingoPriceProvider
 from stockscreener.providers.wikipedia import WikipediaUniverse
+from stockscreener.providers.yahoo import YahooPriceProvider
 from stockscreener.providers.yahoo_fundamentals import YahooFundamentals
 from stockscreener.resources import record_sample, utilization_summary
 from stockscreener.securities import tracked_securities
@@ -84,6 +88,50 @@ async def sync_universes(ctx: dict[str, Any]) -> dict[str, Any]:
                 await db.rollback()
                 job.warn(f"{slug}: {exc}")
         return job.details
+
+
+async def membership_history(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Rebuild past S&P 500 membership (weekly, R7), then look for former members' prices."""
+    async with track_job("membership_history") as job, get_sessionmaker()() as db:
+        r = await import_history(db, IndexHistory(), WikipediaUniverse())
+        job.details.update(
+            tickers=r.tickers,
+            former_members_added=r.former_members,
+            runs=r.runs,
+            renamed=r.renamed,
+            first=r.first,
+            last=r.last,
+        )
+    job.details["prices"] = await former_prices(ctx)
+    return job.details
+
+
+async def former_prices(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Prices of companies that left the S&P 500 (daily until done, R7): Yahoo, then Tiingo
+    within its free tier."""
+    st = get_settings()
+    key = st.tiingo_api_key.get_secret_value() if st.tiingo_api_key else ""
+    tiingo = TiingoPriceProvider(key, st.backfill_tiingo_interval) if key else None
+    async with track_job("former_prices") as job, get_sessionmaker()() as db:
+        r = await backfill_prices(db, YahooPriceProvider(), tiingo)
+        job.details.update(
+            looked_for=r.candidates,
+            from_yahoo=r.from_yahoo,
+            from_tiingo=r.from_tiingo,
+            not_found=r.not_found[:200],
+            rejected=r.rejected[:100],
+            tiingo_left_this_month=r.tiingo_left,
+            waiting_for_tiingo=r.remaining,
+            rows_written=r.report.rows_written,
+        )
+        if r.not_found and tiingo is None:
+            job.warn(
+                f"{len(r.not_found)} former S&P 500 members have no prices on Yahoo. "
+                "A free Tiingo key (TIINGO_API_KEY) can fill most of them."
+            )
+        for w in r.report.warnings[:50]:
+            job.warn(w)
+    return job.details
 
 
 async def daily_prices(ctx: dict[str, Any]) -> dict[str, Any]:

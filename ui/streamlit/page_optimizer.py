@@ -143,6 +143,8 @@ def _show(run_id: int) -> None:
     summary: dict[str, Any] = run["summary"] or {}
     _downloads(run, summary)
     _headline(run, summary)
+    if (summary.get("membership") or {}).get("warning"):
+        st.warning(summary["membership"]["warning"])
     names = ["Checks", "Rules", "Weightings", "Report", "Save & backtest"]
     if summary.get("deep"):
         names.insert(3, "Deep search")

@@ -20,6 +20,10 @@ from stockscreener.scoring.config import RATINGS, ModelConfig
 COSTS_WARN = 0.1  # costs above 10% of the starting amount get a warning
 MIN_TRADES = 30
 SURVIVORSHIP = {
+    "sp500_history": (
+        "Stocks are only bought while they were in the S&P 500, using the index's real past "
+        "members, including companies that later left it (see the coverage per year)."
+    ),
     "sp500": (
         "Stocks are only bought while they were in the S&P 500 (using published join dates), "
         "but companies that left the index before we started tracking it aren't included. "
@@ -50,6 +54,7 @@ class RunContext:
     overlapping_runs: int = 0  # earlier runs of this model over overlapping dates
     names: dict[int, str] | None = None
     requested: int = 0
+    membership: dict[str, object] | None = None  # S&P 500 coverage per year (R7)
 
 
 def _warn(level: str, text: str) -> dict[str, str]:
@@ -101,6 +106,8 @@ def coverage(prepared: list[Prepared], config: ModelConfig, ctx: RunContext) -> 
         "first_news": first_news.isoformat() if first_news else None,
         "stock_days": sum(len(p.scores.dates) for p in prepared),
         "category_weights": {c: config.category_weight(c) for c in CAT_KEYS},
+        # S&P 500 runs: real members per year and how many have prices (R7)
+        "membership": (ctx.membership or {}).get("years"),
         "years": [
             {
                 "year": y,
@@ -121,7 +128,13 @@ def warnings(
     sim: SimResult | None,
     ctx: RunContext,
 ) -> list[dict[str, str]]:
-    out = [_warn("info", SURVIVORSHIP[spec.universe])]
+    mem = ctx.membership or {}
+    if spec.universe == "sp500" and mem.get("history"):
+        out = [_warn("info", SURVIVORSHIP["sp500_history"])]
+    else:
+        out = [_warn("info", SURVIVORSHIP[spec.universe])]
+    if mem.get("history") and mem.get("warning"):
+        out.append(_warn("caution", str(mem["warning"])))
     if ctx.version_saved_at and ctx.version_saved_at.date() > spec.start:
         out.append(
             _warn(

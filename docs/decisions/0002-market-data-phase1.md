@@ -12,6 +12,7 @@
 - From Wikipedia (MediaWiki API, CC BY-SA), refreshed weekly, with retries on HTTP 429.
 - The S&P 500 page lists current members with their "date added", but **no longer lists removed members**. History therefore starts complete only from our first sync. Stocks that left the index earlier are missing: a known survivorship bias, to be surfaced in backtests (Phase 5).
 - Membership changes close the old row (`valid_to`) instead of deleting it.
+- *Update (R7, ADR 0011):* past members since 1996 are now rebuilt from other free sources, and `TIINGO_API_KEY` alone no longer makes Tiingo the daily source (`TIINGO_DAILY=true` does).
 
 ## Markets and symbols
 - `securities.exchange` (MIC) was replaced by `securities.market` (`US` / `TSX`). NYSE and NASDAQ share a calendar, and per-listing exchange codes weren't available from free sources.

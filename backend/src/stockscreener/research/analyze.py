@@ -37,6 +37,7 @@ class Meta:
     config_name: str
     trials: int
     created: datetime
+    membership: dict[str, Any] | None = None  # S&P 500 coverage per year (R7)
 
     def dump(self) -> str:
         return json.dumps(
@@ -46,6 +47,7 @@ class Meta:
                 "config_name": self.config_name,
                 "trials": self.trials,
                 "created": self.created.isoformat(),
+                "membership": self.membership,
             }
         )
 
@@ -58,6 +60,7 @@ class Meta:
             config_name=raw.get("config_name", "model"),
             trials=int(raw.get("trials", 0)),
             created=datetime.fromisoformat(raw["created"]),
+            membership=raw.get("membership"),
         )
 
 
@@ -69,10 +72,18 @@ class Outcome:
     changes: list[str]
 
 
-def warnings_for(df: pl.DataFrame, spec: ResearchSpec, splits: Splits) -> list[str]:
+def warnings_for(
+    df: pl.DataFrame,
+    spec: ResearchSpec,
+    splits: Splits,
+    membership: dict[str, Any] | None = None,
+) -> list[str]:
     out: list[str] = []
     first = df.get_column("date").min()
-    if isinstance(first, date) and first.year < SURVIVORSHIP_YEAR and spec.universe != "tsx60":
+    if membership and membership.get("history"):
+        if membership.get("warning"):
+            out.append(str(membership["warning"]))
+    elif isinstance(first, date) and first.year < SURVIVORSHIP_YEAR and spec.universe != "tsx60":
         out.append(
             f"Before {SURVIVORSHIP_YEAR} the S&P 500 list lacks companies that were later removed "
             "(survivorship bias): early years look better than they really were."
@@ -133,7 +144,9 @@ def analyze(
     suggested, changes = suggest(config, card)
     flips = flipped(card)
     profile = data_profile(data)
-    warnings = warnings_for(data, spec, splits)
+    if meta.membership:
+        profile["membership"] = meta.membership.get("years")
+    warnings = warnings_for(data, spec, splits, meta.membership)
     common: dict[str, Any] = {
         "horizon": h,
         "splits": splits.describe(),

@@ -7,6 +7,7 @@ from typing import Any
 from stockscreener.backtest.service import json_safe
 from stockscreener.optimize.config import Rules
 from stockscreener.research.report import DISCLAIMER, MAX_SUMMARY_BYTES, size
+from stockscreener.survivorship import coverage_lines
 
 
 def _rules_dict(r: Rules) -> dict[str, Any]:
@@ -47,6 +48,7 @@ def build_summary(
         "validation": [win.validation[0], win.validation[1]] if win.validation else None,
         "trials_this_run": res["trials"],
         "trials_total": trials_total,
+        "membership": res.get("membership"),
         "weights": {
             "chosen": w["chosen"],
             "best": w["best"],
@@ -212,6 +214,9 @@ def build_report(res: dict[str, Any], model: str, created: date, trials_total: i
             f"{ck['random']['runs']} portfolios that used the same rules with random picks "
             "(want ≥ 95%)."
         )
+    mem = res.get("membership") or {}
+    if mem.get("warning"):
+        lines.append(f"- **Survivorship**: {mem['warning']}")
     lines += [
         "",
         "## How to read this",
@@ -300,6 +305,7 @@ def build_report(res: dict[str, Any], model: str, created: date, trials_total: i
     if bs:
         lines.append("")
         lines.append(f"Bootstrap range (5% to 95%) for the design Sharpe: {bs[0]} to {bs[1]}.")
+    lines += coverage_lines(res.get("membership"))
     lines += [
         "",
         "## Next steps",

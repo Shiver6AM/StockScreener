@@ -5,7 +5,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import polars as pl
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from stockscreener.backtest.service import json_safe
 from stockscreener.config import get_settings
 from stockscreener.db.models import BacktestRun, ModelProfile, OptimizerRun, ResearchRun
+from stockscreener.ingestion.membership_history import load_coverage
 from stockscreener.research.analyze import Meta, Outcome, analyze
 from stockscreener.research.config import ResearchError, ResearchSpec
 from stockscreener.research.dataset import build_dataset
@@ -90,6 +91,10 @@ async def execute(db: AsyncSession, run_id: int) -> None:
                 created=datetime.now(UTC),
             )
             df = await build_dataset(db, spec, config, progress)
+            if df.height:
+                d0, d1 = df.get_column("date").min(), df.get_column("date").max()
+                if isinstance(d0, date) and isinstance(d1, date):
+                    meta.membership = await load_coverage(db, spec.universe, d0, d1)
             await progress(0.63, "Saving the dataset")
             path = dataset_file(run_id)
             await asyncio.to_thread(_save, df, meta, path)

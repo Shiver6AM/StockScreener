@@ -142,7 +142,8 @@ Set at least:
 | `PG_EFFECTIVE_CACHE_SIZE` | `14GB` |
 | `PG_SHM_SIZE` | `7g` |
 | `SEC_USER_AGENT` | `StockScreener` followed by a space and your email, e.g. `StockScreener you@example.com`. The SEC requires a contact; without it, fundamentals for US-listed companies and insider trades are disabled |
-| `TIINGO_API_KEY` | Optional. A free key from tiingo.com makes Tiingo the primary US price source (Yahoo stays the fallback and covers TSX) |
+| `TIINGO_API_KEY` | Optional. A free key from tiingo.com fills in prices for companies that left the S&P 500 and that Yahoo no longer has (see "Past S&P 500 members") |
+| `TIINGO_DAILY` | `false` by default. `true` also makes Tiingo the main daily US price source (needs a paid Tiingo plan for the whole S&P 500) |
 | `DISCORD_ADMIN_WEBHOOK_URL` | Optional: a Discord channel webhook for system warnings (**Channel settings → Integrations → Webhooks → New webhook → Copy URL**) |
 
 (For 2 OCPU / 12 GB use `3GB` / `7GB` / `4g`; for 1 OCPU / 6 GB use `1GB` / `3GB` / `2g`, as in `.env.example`.)
@@ -294,6 +295,26 @@ minutes more, and somewhat more memory.
 
 A model saved with non-default indicator settings scores a little slower (its technical
 signals are recomputed from prices; the nightly job stores the defaults).
+
+### Past S&P 500 members (survivorship fix)
+
+Backtests, research and the optimizer use the S&P 500's real members on every date since 1996,
+including companies that later left, once their history has loaded. It loads every Sunday by
+itself; to load it right away (takes a few minutes):
+
+```bash
+docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener data history
+```
+
+Yahoo still has prices for many former members, but not for most companies that were delisted
+(bankruptcies, takeovers). For those, get a free key at tiingo.com, put it in `.env` as
+`TIINGO_API_KEY=...` and restart. The free tier allows about 500 symbols a month, so the
+nightly job fetches up to 40 a night (400 a month) and finishes within a month or two. Reports
+show each year's **coverage** (share of that year's members with prices); trust years with 95%
+or more.
+
+Research and optimizer runs on the S&P 500 include these extra stocks, so they take longer
+than before.
 
 ### Analysing a dataset on a Windows PC (optional)
 

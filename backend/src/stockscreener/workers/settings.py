@@ -24,6 +24,7 @@ from stockscreener.workers.jobs import (
     membership_history,
     news_ingest,
     optimizer_job,
+    paper_trading,
     research_job,
     resource_monitor,
     score_universe_job,
@@ -83,6 +84,7 @@ class WorkerSettings:
         analyst_snapshots,
         score_universe_job,
         evaluate_alerts,
+        paper_trading,
         func(backtest_job, timeout=6 * 3600),
         func(research_job, timeout=12 * 3600),
         func(optimizer_job, timeout=24 * 3600),
@@ -111,6 +113,9 @@ class WorkerSettings:
         cron(score_universe_job, weekday=5, hour=11, minute=40, timeout=2 * 3600),
         # Alerts and daily briefings every 15 minutes (also queued right after the scores)
         cron(evaluate_alerts, minute={2, 17, 32, 47}, timeout=900),
+        # Paper trading (also queued right after the scores); this catches up after a miss
+        cron(paper_trading, weekday=WEEKDAYS, hour=23, minute=5, timeout=1800),
+        cron(paper_trading, weekday=5, hour=12, minute=35, timeout=1800),
         # Analyst/short-interest snapshots, after the scores (Yahoo, ~5 s per stock)
         cron(analyst_snapshots, weekday=WEEKDAYS, hour=22, minute=20, timeout=3 * 3600),
     ]

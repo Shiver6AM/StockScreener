@@ -840,3 +840,121 @@ class AlertEvent(Base):
     attempts: Mapped[int] = mapped_column(Integer, server_default="0")
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     error: Mapped[str | None] = mapped_column(String(300))
+
+
+class PaperAccount(Base):
+    """A simulated trading account (Phase 7). `mode` manual = the user places orders;
+    auto = a model trades it forward with `strategy` (a Backtest Lab `StrategyConfig`).
+    Never connected to a broker (rule 8)."""
+
+    __tablename__ = "paper_accounts"
+    __table_args__ = (UniqueConstraint("user_id", "name", name="uq_paper_accounts_user_id_name"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    base_currency: Mapped[str] = mapped_column(String(3))
+    starting_cash: Mapped[float] = mapped_column(Float)
+    cash: Mapped[float] = mapped_column(Float)
+    mode: Mapped[str] = mapped_column(String(8), server_default="manual")
+    profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="SET NULL")
+    )
+    strategy: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    universe: Mapped[str | None] = mapped_column(String(16))  # sp500 | tsx60 | tsxcomp | watchlist
+    watchlist_id: Mapped[int | None] = mapped_column(
+        ForeignKey("watchlists.id", ondelete="SET NULL")
+    )
+    commission: Mapped[float] = mapped_column(Float, server_default="0")
+    slippage_bps: Mapped[float] = mapped_column(Float, server_default="10")
+    fx_fee_pct: Mapped[float] = mapped_column(Float, server_default="0")
+    fractional: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    paused: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    sessions_done: Mapped[int] = mapped_column(Integer, server_default="0")
+    last_exit: Mapped[dict[str, int] | None] = mapped_column(JSONB)  # security id -> session
+    started_on: Mapped[date] = mapped_column(Date)
+    processed_through: Mapped[date | None] = mapped_column(Date)
+    last_error: Mapped[str | None] = mapped_column(String(300))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PaperPosition(Base):
+    __tablename__ = "paper_positions"
+
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("paper_accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    security_id: Mapped[int] = mapped_column(
+        ForeignKey("securities.id", ondelete="CASCADE"), primary_key=True
+    )
+    shares: Mapped[float] = mapped_column(Float)
+    cost_base: Mapped[float] = mapped_column(Float)  # base currency, fees included
+    entry_price: Mapped[float] = mapped_column(Float)  # stock currency
+    opened_on: Mapped[date] = mapped_column(Date)
+    peak: Mapped[float] = mapped_column(Float)
+    held_sessions: Mapped[int] = mapped_column(Integer, server_default="0")
+    last_close: Mapped[float | None] = mapped_column(Float)
+
+
+class PaperOrder(Base):
+    """An order or account event. side: buy | sell | dividend. status: pending -> filled |
+    rejected | cancelled. source: manual | auto (auto = model decisions, stops, dividends)."""
+
+    __tablename__ = "paper_orders"
+    __table_args__ = (Index("ix_paper_orders_account_id_status", "account_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    account_id: Mapped[int] = mapped_column(ForeignKey("paper_accounts.id", ondelete="CASCADE"))
+    security_id: Mapped[int] = mapped_column(ForeignKey("securities.id", ondelete="CASCADE"))
+    side: Mapped[str] = mapped_column(String(8))
+    quantity: Mapped[float | None] = mapped_column(Float)  # None = one slot / everything
+    status: Mapped[str] = mapped_column(String(10), server_default="pending")
+    source: Mapped[str] = mapped_column(String(8), server_default="manual")
+    reason: Mapped[str | None] = mapped_column(String(32))
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    filled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    fill_price: Mapped[float | None] = mapped_column(Float)
+    fill_shares: Mapped[float | None] = mapped_column(Float)
+    cash_change: Mapped[float | None] = mapped_column(Float)
+    commission: Mapped[float | None] = mapped_column(Float)
+    fx_rate: Mapped[float | None] = mapped_column(Float)
+    realized: Mapped[float | None] = mapped_column(Float)
+    message: Mapped[str | None] = mapped_column(String(300))
+
+
+class PaperEquity(Base):
+    """End-of-session value of a paper account, in its base currency."""
+
+    __tablename__ = "paper_equity"
+
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("paper_accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    date: Mapped[date] = mapped_column(Date, primary_key=True)
+    equity: Mapped[float] = mapped_column(Float)
+    cash: Mapped[float] = mapped_column(Float)
+    invested: Mapped[float] = mapped_column(Float)
+
+
+class JournalEntry(Base):
+    """Trade journal: the user's notes, plus automatic entries for model trades (why the
+    model bought or sold)."""
+
+    __tablename__ = "journal_entries"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("paper_accounts.id", ondelete="CASCADE")
+    )
+    security_id: Mapped[int | None] = mapped_column(
+        ForeignKey("securities.id", ondelete="SET NULL")
+    )
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("paper_orders.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(String(8), server_default="note")  # note | trade | auto
+    title: Mapped[str] = mapped_column(String(200))
+    body: Mapped[str | None] = mapped_column(Text)
+    tags: Mapped[list[str] | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

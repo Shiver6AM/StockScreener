@@ -401,6 +401,44 @@ watchlists. Four tabs: the **Rules** that decide what to tell you, the **History
 - If Discord rejects the webhook (for example because it was deleted), the error appears at the
   top of Delivery settings and alerts wait until you fix it.
 
+<!-- section: paper | title: Paper trading -->
+### What you're looking at
+**Practice accounts with pretend money.** You can trade one yourself, or let one of your models
+trade it automatically with the same rules as the Backtest Lab. It is never connected to a real
+brokerage account and never places a real order. Five tabs:
+- **Portfolio**: what the account holds, what it's worth, the profit or loss on each stock and
+  the model's latest rating for it. A 🚩 means the model now rates a holding as a sell.
+- **Orders**: place a buy or sell, see orders waiting to fill, and the history of every fill,
+  stop, dividend and rejected order.
+- **Performance**: the account's value after each trading day, next to simply buying the index
+  fund (SPY for US stocks, XIU for Canadian stocks) with the same starting cash.
+- **Settings**: update now, pause, and (for a model account) change the model, the stocks it may
+  buy and its trading rules.
+- **Journal**: your notes on trades. A note you write with an order is saved here, and a model
+  account writes down why it bought or sold each stock (its score and biggest drivers).
+
+### How to read it
+- **When orders fill**: every order is a market order filled at the **next market open** after
+  you place it. An order placed while the market is open fills at the next day's open. The
+  account's slippage (a small extra cost, 0.1% by default) is added to each fill.
+- **Two currencies**: the account keeps its cash in CAD or USD. Buying a stock in the other
+  currency converts at the Bank of Canada rate known at that moment, plus the conversion fee you
+  set (0% by default; some brokers charge about 1.5%).
+- **Model accounts** look at that day's scores after the close (about 21:45 Toronto time on
+  weekdays) and decide what to buy or sell; those orders fill at the next open, just like in a
+  backtest. Each new buy gets an equal slice of the account (account value ÷ the most stocks held
+  at once). Stop-losses, trailing stops and profit targets are checked against each day's high
+  and low.
+- **Dividends** are paid into cash. Stock splits adjust the number of shares.
+- Accounts update once the day's prices are in. If prices are late, the account waits (up to
+  four days) rather than guessing. **Update now** runs this straight away.
+
+### Watch out for
+- Real fills can be worse than the open price, especially for small or thinly traded stocks, and
+  real brokers have their own fees. Paper results are usually a bit better than real ones.
+- A few weeks of results say very little. Compare with the index line and give it months.
+- Changing a model account's rules applies from the next session; past trades stay as they were.
+
 <!-- section: score.overview | title: The rating -->
 ### What you're looking at
 One number from 0 to 100 that sums up **everything the app tracks about this stock**: the chart,

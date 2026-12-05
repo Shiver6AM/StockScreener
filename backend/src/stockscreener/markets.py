@@ -106,6 +106,19 @@ def last_completed_session(market: Market | str, now: datetime | None = None) ->
 
 
 @lru_cache(maxsize=65536)
+def session_open_utc(market: Market | str, day: date) -> datetime:
+    """When a session opens (UTC). Outside the calendar: 09:30 local."""
+    cal = calendar(market)
+    ts = pd.Timestamp(day)
+    in_range = cal.first_session <= ts <= cal.last_session
+    if in_range and cal.is_session(ts):
+        opened: datetime = cal.session_open(ts).to_pydatetime()
+        return opened.astimezone(UTC)
+    tz = MARKETS[Market(market)].timezone
+    return datetime.combine(day, time(9, 30), tzinfo=tz).astimezone(UTC)
+
+
+@lru_cache(maxsize=65536)
 def session_close_utc(market: Market | str, day: date) -> datetime:
     """When a session's closing data becomes available (its close time, UTC)."""
     cal = calendar(market)

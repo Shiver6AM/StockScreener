@@ -455,7 +455,24 @@ async def score_universe_job(ctx: dict[str, Any]) -> dict[str, Any]:
 
     async with track_job("score_universe") as job, get_sessionmaker()() as db:
         job.details.update(await score_universe(db, await tracked_securities(db)))
-    # Rating-change and score alerts right away, instead of at the next 15-minute run
+    # Paper accounts trade on the new scores; that job then queues the alerts
+    if ctx.get("redis") is not None:
+        await ctx["redis"].enqueue_job("paper_trading")
+    return job.details
+
+
+async def paper_trading(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Bring every paper account up to date: fills, stops, dividends, model decisions."""
+    from stockscreener.paper.service import run_paper
+
+    async with track_job("paper_trading") as job, get_sessionmaker()() as db:
+        res = await run_paper(db)
+        errors = res.pop("errors", {})
+        job.details.update(res)
+        if isinstance(errors, dict):
+            for aid, err in list(errors.items())[:20]:
+                job.warn(f"paper account {aid}: {err}")
+    # Rating-change, score and paper-fill alerts right away
     if ctx.get("redis") is not None:
         await ctx["redis"].enqueue_job("evaluate_alerts")
     return job.details

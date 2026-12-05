@@ -191,3 +191,17 @@ def test_deep_search_charts() -> None:
         {"x": "a", "y": "b", "x_values": [0.0, 1.0], "y_values": [2.0], "ic": [[0.01, None]]}
     )
     assert hm.data[0].text[0][1] == ""
+
+
+def test_paper_curve_has_account_and_benchmarks() -> None:
+    from charts import build_paper_curve
+
+    curve = [
+        {"date": "2026-12-01", "equity": 10_000.0},
+        {"date": "2026-12-02", "equity": 10_150.0},
+    ]
+    bench = {"SPY": [{"date": "2026-12-01", "value": 10_000.0}], "XIU.TO": []}
+    fig = build_paper_curve(curve, bench, "CAD")
+    names = [t.name for t in fig.data]
+    assert names[-1] == "Account" and "SPY (buy and hold)" in names
+    assert list(fig.data[-1].y) == [10_000.0, 10_150.0]

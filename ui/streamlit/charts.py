@@ -573,3 +573,36 @@ def build_ic_heatmap(pair: dict[str, Any]) -> go.Figure:
         yaxis={"title": pair["y"], "type": "category"},
     )
     return fig
+
+
+def build_paper_curve(
+    curve: list[dict[str, Any]], benchmarks: dict[str, list[dict[str, Any]]], currency: str
+) -> go.Figure:
+    """A paper account's value after each session, with the benchmarks bought on day one."""
+    fig = go.Figure()
+    for i, (label, pts) in enumerate(sorted(benchmarks.items())):
+        fig.add_trace(
+            go.Scatter(
+                x=[p["date"] for p in pts],
+                y=[p["value"] for p in pts],
+                name=f"{label} (buy and hold)",
+                line={"color": [BENCH, BENCH_EW][i % 2], "width": 1.3, "dash": "dot"},
+            )
+        )
+    fig.add_trace(
+        go.Scatter(
+            x=[p["date"] for p in curve],
+            y=[p["equity"] for p in curve],
+            name="Account",
+            line={"color": STRATEGY, "width": 2},
+        )
+    )
+    fig.update_yaxes(title_text=currency)
+    fig.update_xaxes(tickformat="%b %d")
+    fig.update_layout(
+        height=380,
+        margin={"l": 10, "r": 10, "t": 10, "b": 10},
+        legend={"orientation": "h", "y": 1.08},
+        hovermode="x unified",
+    )
+    return fig

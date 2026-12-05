@@ -172,6 +172,12 @@ def data_signals() -> None:
     _run_job("signals_all")
 
 
+@data_app.command("alerts")
+def data_alerts() -> None:
+    """Raise new alerts, queue due daily briefings and deliver them now."""
+    _run_job("evaluate_alerts")
+
+
 @data_app.command("scores")
 def data_scores() -> None:
     """Store every active model's scores for tracked securities (screener)."""

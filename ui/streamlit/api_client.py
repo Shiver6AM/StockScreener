@@ -201,6 +201,57 @@ class ApiClient:
         result: dict[str, Any] = self._request("PATCH", f"/social/authors/{author_id}", json=body)
         return result
 
+    # --- alerts (Phase 7) ----------------------------------------------------------------
+    def alert_settings(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/alerts/settings")
+        return result
+
+    def update_alert_settings(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("PUT", "/alerts/settings", json=body)
+        return result
+
+    def test_alert(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/alerts/test")
+        return result
+
+    def alert_kinds(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/alerts/kinds")
+        return result
+
+    def alert_rules(self) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request("GET", "/alerts/rules")
+        return result
+
+    def create_alert_rule(self, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/alerts/rules", json=body)
+        return result
+
+    def update_alert_rule(self, rule_id: int, body: dict[str, Any]) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("PUT", f"/alerts/rules/{rule_id}", json=body)
+        return result
+
+    def delete_alert_rule(self, rule_id: int) -> None:
+        self._request("DELETE", f"/alerts/rules/{rule_id}")
+
+    def alert_history(self, limit: int = 100) -> list[dict[str, Any]]:
+        result: list[dict[str, Any]] = self._request(
+            "GET", "/alerts/history", params={"limit": limit}
+        )
+        return result
+
+    def run_alerts(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/alerts/run")
+        return result
+
+    def clear_alerts(self) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("POST", "/alerts/clear")
+        return result
+
+    def alert_briefing(self, profile_id: int | None = None) -> dict[str, Any]:
+        params = {"profile_id": profile_id} if profile_id else {}
+        result: dict[str, Any] = self._request("GET", "/alerts/briefing", params=params)
+        return result
+
     # --- scoring models ------------------------------------------------------------------
     def models(self) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = self._request("GET", "/models")

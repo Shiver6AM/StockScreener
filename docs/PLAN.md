@@ -109,8 +109,9 @@
 
 ## Phase 7: Alerts, paper trading, portfolio
 
-- [ ] Alert rules engine + `DiscordWebhookChannel` (per-user webhook, dedup, quiet hours)
-- [ ] Daily briefing (template-based; Claude-written if enabled)
+- [x] Alert rules engine + `DiscordWebhookChannel` (per-user webhook, dedup, quiet hours):
+  Alerts page, `evaluate_alerts` every 15 min + after scoring, ADR 0014 — 2026-12-05
+- [x] Daily briefing (template-based; Claude-written once `LLMClient` exists) — 2026-12-05
 - [ ] CSV import for TD Direct Investing and Wealthsimple holdings/activity
 - [ ] Portfolio view (CAD/USD), sell-signal flags on holdings
 - [ ] `PaperBroker` + paper-trading mode running a chosen model forward

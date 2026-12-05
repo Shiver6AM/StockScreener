@@ -70,3 +70,13 @@ def test_session_close_utc() -> None:
     assert session_close_utc(Market.US, date(2026, 12, 2)) == datetime(
         2026, 12, 2, 21, 0, tzinfo=UTC
     )
+
+
+def test_calendars_cover_old_price_history() -> None:
+    # the library's default range starts 20 years before today (a moving edge): bars older
+    # than that used to raise DateOutOfBounds (optimizer run #6)
+    assert session_close_utc(Market.US, date(1999, 6, 1)) == datetime(1999, 6, 1, 20, tzinfo=UTC)
+    assert session_close_utc(Market.TSX, date(2001, 3, 1)).date() == date(2001, 3, 1)
+    assert len(sessions(Market.US, date(2000, 1, 1), date(2000, 12, 31))) == 252
+    # before the calendar's start: a plain 16:00 local fallback, no error
+    assert session_close_utc(Market.US, date(1965, 1, 4)).hour == 21

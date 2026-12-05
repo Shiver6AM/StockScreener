@@ -67,9 +67,15 @@ def yahoo_symbol(symbol: str, market: Market | str) -> str:
     return symbol.replace(".", "-") + MARKETS[Market(market)].display_suffix
 
 
+# exchange_calendars' default range starts exactly 20 years before today, a boundary that moves
+# every day: price histories (20 years, more for former index members) fell off its start and
+# raised DateOutOfBounds. A fixed early start covers every bar we store.
+CALENDAR_START = "1970-01-01"
+
+
 @lru_cache
 def calendar(market: Market | str) -> xcals.ExchangeCalendar:
-    return xcals.get_calendar(MARKETS[Market(market)].calendar_code)
+    return xcals.get_calendar(MARKETS[Market(market)].calendar_code, start=CALENDAR_START)
 
 
 def sessions(market: Market | str, start: date, end: date) -> list[date]:
@@ -104,7 +110,8 @@ def session_close_utc(market: Market | str, day: date) -> datetime:
     """When a session's closing data becomes available (its close time, UTC)."""
     cal = calendar(market)
     ts = pd.Timestamp(day)
-    if cal.is_session(ts):
+    in_range = cal.first_session <= ts <= cal.last_session
+    if in_range and cal.is_session(ts):
         close: datetime = cal.session_close(ts).to_pydatetime()
         return close.astimezone(UTC)
     tz = MARKETS[Market(market)].timezone

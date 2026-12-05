@@ -266,6 +266,7 @@ async def get_settings_row(db: AsyncSession, user_id: int) -> AlertSettings:
             max_per_hour=6,
             briefing_enabled=False,
             briefing_hour=8,
+            briefing_weekdays_only=True,
         )
         db.add(row)
         await db.flush()
@@ -472,15 +473,21 @@ async def briefing_text(
         news=inputs.news,
         insider_buys=inputs.insider_buys,
         pumps=[p for p in inputs.pumps if p.risk >= 0.5],
+        sections=frozenset(settings.briefing_sections)
+        if settings.briefing_sections is not None
+        else None,
     )
     return build_briefing(data, now, today)
 
 
 def briefing_due(settings: AlertSettings, now: datetime) -> bool:
-    """Due from the chosen local hour for three hours (a missed run catches up)."""
+    """Due from the chosen local hour for three hours (a missed run catches up); on
+    weekdays only unless the user wants weekends too."""
     if not settings.briefing_enabled:
         return False
     local = now.astimezone(zone(settings.timezone))
+    if settings.briefing_weekdays_only and local.weekday() >= 5:
+        return False
     return settings.briefing_hour <= local.hour < settings.briefing_hour + 3
 
 

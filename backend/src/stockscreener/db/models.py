@@ -787,6 +787,9 @@ class AlertSettings(Base):
     max_per_hour: Mapped[int] = mapped_column(Integer, server_default="6")
     briefing_enabled: Mapped[bool] = mapped_column(Boolean, server_default="false")
     briefing_hour: Mapped[int] = mapped_column(Integer, server_default="8")  # local time
+    briefing_weekdays_only: Mapped[bool] = mapped_column(Boolean, server_default="true")
+    # Sections to include (keys of alerts.briefing.SECTIONS); None = all of them
+    briefing_sections: Mapped[list[str] | None] = mapped_column(JSONB)
     # Model used by the briefing (None = the user's default model)
     briefing_profile_id: Mapped[int | None] = mapped_column(
         ForeignKey("model_profiles.id", ondelete="SET NULL")

@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime, time
 from typing import Annotated, Any
+from zoneinfo import available_timezones
 
 from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel, Field
@@ -9,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from stockscreener.alerts import service
+from stockscreener.alerts.briefing import SECTIONS
 from stockscreener.alerts.channels import ChannelError, mask_webhook, valid_discord_webhook
 from stockscreener.alerts.delivery import valid_timezone
 from stockscreener.alerts.rules import (
@@ -38,6 +40,8 @@ class SettingsOut(BaseModel):
     briefing_enabled: bool
     briefing_hour: int
     briefing_profile_id: int | None
+    briefing_weekdays_only: bool
+    briefing_sections: list[str]  # the sections included
     last_error: str | None
 
 
@@ -54,6 +58,8 @@ class SettingsIn(BaseModel):
     briefing_hour: int | None = Field(default=None, ge=0, le=23)
     briefing_profile_id: int | None = None
     clear_briefing_profile: bool = False
+    briefing_weekdays_only: bool | None = None
+    briefing_sections: list[str] | None = None  # at least one; all = every section
 
 
 class RuleIn(BaseModel):
@@ -91,6 +97,10 @@ def _settings_out(s: Any) -> SettingsOut:
         briefing_enabled=s.briefing_enabled,
         briefing_hour=s.briefing_hour,
         briefing_profile_id=s.briefing_profile_id,
+        briefing_weekdays_only=s.briefing_weekdays_only,
+        briefing_sections=list(s.briefing_sections)
+        if s.briefing_sections is not None
+        else list(SECTIONS),
         last_error=s.last_error,
     )
 
@@ -145,7 +155,14 @@ async def put_settings(db: DbSession, user: CurrentUser, body: SettingsIn) -> Se
     elif body.briefing_profile_id is not None:
         await _check_profile(db, user.id, body.briefing_profile_id)
         s.briefing_profile_id = body.briefing_profile_id
-    for field in ("enabled", "max_per_hour", "briefing_enabled", "briefing_hour"):
+    if body.briefing_sections is not None:
+        bad = [k for k in body.briefing_sections if k not in SECTIONS]
+        if bad or not body.briefing_sections:
+            raise HTTPException(status_code=422, detail="Pick at least one known briefing section.")
+        chosen = [k for k in SECTIONS if k in body.briefing_sections]
+        s.briefing_sections = None if len(chosen) == len(SECTIONS) else chosen
+    fields = ("enabled", "max_per_hour", "briefing_enabled", "briefing_hour")
+    for field in (*fields, "briefing_weekdays_only"):
         value = getattr(body, field)
         if value is not None:
             setattr(s, field, value)
@@ -178,6 +195,8 @@ async def kinds() -> dict[str, Any]:
         "patterns": [{"key": k, "label": v} for k, v in pattern_options()],
         "news_events": [{"key": k, "label": v} for k, v in news_event_options()],
         "ratings": list(RATINGS),
+        "briefing_sections": [{"key": k, "label": v} for k, v in SECTIONS.items()],
+        "timezones": sorted(available_timezones()),
     }
 
 

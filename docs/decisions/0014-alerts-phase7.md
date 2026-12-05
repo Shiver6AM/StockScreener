@@ -41,7 +41,9 @@ briefing. Portfolio, paper trading and the journal come in part 2.
 - **Daily briefing**, template-only: rating changes, the biggest score moves over 1 and 5
   days, earnings within 7 days, notable news from the last 24 hours, insider buying and pump
   warnings. It is stored as an `alert_events` row (`briefing:<local date>`) so it goes
-  through the same delivery rules and appears in the history. A Claude-written version
+  through the same delivery rules and appears in the history. Users choose the hour, the
+  model, which sections to include (`briefing_sections`, empty = all) and whether it also
+  comes on weekends (`briefing_weekdays_only`, on by default). A Claude-written version
   waits for `LLMClient` (rule 10).
 - **Jobs**:
   - `evaluate_alerts` runs every 15 minutes, raising alerts, queueing due briefings and

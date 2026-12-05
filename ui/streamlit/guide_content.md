@@ -386,7 +386,10 @@ watchlists. Four tabs: the **Rules** that decide what to tell you, the **History
 - **Daily briefing**: one message each morning at the hour you choose, with rating changes, the
   biggest score moves over 1 and 5 days, earnings in the next week, notable news from the last
   24 hours, insider buying and pump warnings for your watched stocks. It's built from a fixed
-  template, not written by AI.
+  template, not written by AI. You choose which sections to include, and whether it also comes
+  on Saturdays and Sundays (it's weekdays only at first).
+- **Editing a rule**: open **Edit** under it, change its settings or watchlist, then **Save
+  changes**. The toggle switches a rule off without deleting it.
 - **Setting up Discord**: in a Discord server you own, open *Server Settings → Integrations →
   Webhooks → New Webhook*, choose a private channel, then *Copy Webhook URL* and paste it in
   Delivery settings. Press **Send a test message** to check it.

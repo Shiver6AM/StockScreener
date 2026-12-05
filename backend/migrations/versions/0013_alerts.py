@@ -29,6 +29,10 @@ def upgrade() -> None:
         sa.Column("max_per_hour", sa.Integer(), server_default="6", nullable=False),
         sa.Column("briefing_enabled", sa.Boolean(), server_default="false", nullable=False),
         sa.Column("briefing_hour", sa.Integer(), server_default="8", nullable=False),
+        sa.Column(
+            "briefing_weekdays_only", sa.Boolean(), server_default="true", nullable=False
+        ),
+        sa.Column("briefing_sections", postgresql.JSONB(), nullable=True),
         sa.Column("briefing_profile_id", sa.Integer(), nullable=True),
         sa.Column("last_error", sa.String(300), nullable=True),
         sa.Column(

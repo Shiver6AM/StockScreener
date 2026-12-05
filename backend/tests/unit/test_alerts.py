@@ -323,3 +323,41 @@ def test_briefing_sections() -> None:
     empty = build_briefing(BriefingData("Swing", None, 2), NOW, TODAY)
     assert "A quiet day" in empty
     assert "empty" in build_briefing(BriefingData("Swing", None, 0), NOW, TODAY)
+
+
+def test_briefing_only_chosen_sections() -> None:
+    data = BriefingData(
+        profile_name="Swing",
+        score_date=TODAY,
+        watched=1,
+        movers=[Mover("AAA", 72, "Buy", 8, 15, "Hold")],
+        earnings=[EarningsSoon(1, "AAA", TODAY + timedelta(days=2))],
+        sections=frozenset({"earnings"}),
+    )
+    text = build_briefing(data, NOW, TODAY)
+    assert "Earnings in the next" in text
+    assert "Rating changes" not in text and "Biggest score moves" not in text
+    quiet = build_briefing(
+        BriefingData("Swing", TODAY, 1, movers=data.movers, sections=frozenset({"pumps"})),
+        NOW,
+        TODAY,
+    )
+    assert "nothing to report" in quiet
+
+
+def test_briefing_weekdays_only() -> None:
+    from stockscreener.alerts.service import briefing_due
+    from stockscreener.db.models import AlertSettings
+
+    s = AlertSettings(
+        briefing_enabled=True,
+        briefing_hour=8,
+        timezone="America/Toronto",
+        briefing_weekdays_only=True,
+    )
+    saturday = datetime(2026, 12, 5, 13, 30, tzinfo=UTC)  # 08:30 Toronto
+    friday = saturday - timedelta(days=1)
+    assert briefing_due(s, friday) and not briefing_due(s, saturday)
+    assert not briefing_due(s, friday - timedelta(hours=2))  # 06:30, too early
+    s.briefing_weekdays_only = False
+    assert briefing_due(s, saturday)

@@ -23,6 +23,17 @@ NEWS_HOURS = 24
 INSIDER_DAYS = 3
 MIN_MOVE = 1.0  # score points; smaller moves aren't worth a line
 
+# Sections a user can switch on or off (key -> label shown in the app)
+SECTIONS: dict[str, str] = {
+    "ratings": "Rating changes",
+    "moves_1d": "Biggest score moves (1 day)",
+    "moves_5d": "Biggest score moves (5 days)",
+    "earnings": f"Earnings in the next {EARNINGS_DAYS} days",
+    "news": f"Notable news ({NEWS_HOURS} h)",
+    "insider": f"Insider buying ({INSIDER_DAYS} days)",
+    "pumps": "Pump warnings",
+}
+
 
 @dataclass(frozen=True)
 class Mover:
@@ -44,6 +55,7 @@ class BriefingData:
     news: list[NewsHit] = field(default_factory=list)
     insider_buys: list[InsiderBuy] = field(default_factory=list)
     pumps: list[PumpHit] = field(default_factory=list)
+    sections: frozenset[str] | None = None  # None = every section
 
 
 def _signed(v: float) -> str:
@@ -61,6 +73,9 @@ def build_briefing(data: BriefingData, now: datetime, today: date) -> str:
         sub += f" ({data.score_date} close)"
     sections: list[str | None] = [f"{head}\n{sub}"]
 
+    def on(key: str) -> bool:
+        return data.sections is None or key in data.sections
+
     if data.watched == 0:
         sections.append("Your watchlists are empty. Add stocks on the Watchlists page.")
         return "\n\n".join(s for s in sections if s)
@@ -70,14 +85,17 @@ def build_briefing(data: BriefingData, now: datetime, today: date) -> str:
         for m in data.movers
         if m.previous_rating and m.previous_rating != m.rating
     ]
-    sections.append(_section("Rating changes", changes))
+    if on("ratings"):
+        sections.append(_section(SECTIONS["ratings"], changes))
 
-    for key, label in (("change_1d", "1 day"), ("change_5d", "5 days")):
+    for section, key in (("moves_1d", "change_1d"), ("moves_5d", "change_5d")):
+        if not on(section):
+            continue
         moved = [m for m in data.movers if abs(getattr(m, key) or 0.0) >= MIN_MOVE]
         moved.sort(key=lambda m: -abs(getattr(m, key) or 0.0))
         sections.append(
             _section(
-                f"Biggest score moves ({label})",
+                SECTIONS[section],
                 [
                     f"• **{m.symbol}** {_signed(getattr(m, key))} to {m.composite:.0f} ({m.rating})"
                     for m in moved[:TOP_MOVERS]
@@ -89,12 +107,13 @@ def build_briefing(data: BriefingData, now: datetime, today: date) -> str:
         (e for e in data.earnings if 0 <= (e.event_date - today).days <= EARNINGS_DAYS),
         key=lambda e: e.event_date,
     )
-    sections.append(
-        _section(
-            f"Earnings in the next {EARNINGS_DAYS} days",
-            [f"• **{e.symbol}** {e.event_date:%a %b} {e.event_date.day}" for e in soon],
+    if on("earnings"):
+        sections.append(
+            _section(
+                SECTIONS["earnings"],
+                [f"• **{e.symbol}** {e.event_date:%a %b} {e.event_date.day}" for e in soon],
+            )
         )
-    )
 
     since = now - timedelta(hours=NEWS_HOURS)
     wanted = set(DEFAULT_NEWS_EVENTS)
@@ -110,30 +129,35 @@ def build_briefing(data: BriefingData, now: datetime, today: date) -> str:
         news_lines.append(f"• **{n.symbol}** {' / '.join(events)}: {n.title[:140]}")
         if len(news_lines) >= MAX_NEWS:
             break
-    sections.append(_section(f"Notable news ({NEWS_HOURS} h)", news_lines))
+    if on("news"):
+        sections.append(_section(SECTIONS["news"], news_lines))
 
     buys: dict[tuple[str, str], list[InsiderBuy]] = {}
     for b in data.insider_buys:
         if now - timedelta(days=INSIDER_DAYS) <= b.available_at <= now:
             buys.setdefault((b.symbol, b.accession), []).append(b)
-    sections.append(
-        _section(
-            f"Insider buying ({INSIDER_DAYS} days)",
-            [
-                f"• **{sym}** {_money(sum(b.value for b in bs))} by {bs[0].insider_name}"
-                for (sym, _), bs in buys.items()
-                if sum(b.value for b in bs) > 0
-            ],
+    if on("insider"):
+        sections.append(
+            _section(
+                SECTIONS["insider"],
+                [
+                    f"• **{sym}** {_money(sum(b.value for b in bs))} by {bs[0].insider_name}"
+                    for (sym, _), bs in buys.items()
+                    if sum(b.value for b in bs) > 0
+                ],
+            )
         )
-    )
-
-    sections.append(
-        _section(
-            "Pump warnings",
-            [f"• **{p.symbol}** ({p.risk:.0%}): hype from doubtful accounts" for p in data.pumps],
+    if on("pumps"):
+        sections.append(
+            _section(
+                SECTIONS["pumps"],
+                [
+                    f"• **{p.symbol}** ({p.risk:.0%}): hype from doubtful accounts"
+                    for p in data.pumps
+                ],
+            )
         )
-    )
 
     if all(s is None for s in sections[1:]):
-        sections.append("A quiet day: no rating changes, big moves, earnings or major news.")
+        sections.append("A quiet day: nothing to report in the sections you chose.")
     return "\n\n".join(s for s in sections if s)

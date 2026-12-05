@@ -263,7 +263,20 @@ async def test_alerts_flow(client: httpx.AsyncClient, db: AsyncSession) -> None:
         json={"briefing_enabled": True, "briefing_hour": 8, "clear_quiet_hours": True},
     )
     assert r.status_code == 200
-    morning = datetime(2026, 12, 5, 13, 5, tzinfo=UTC)  # 08:05 Toronto
+    assert r.json()["briefing_weekdays_only"] is True
+    assert len(r.json()["briefing_sections"]) == 7  # all by default
+    bad = await client.put("/alerts/settings", headers=h, json={"briefing_sections": ["x"]})
+    assert bad.status_code == 422
+    r = await client.put(
+        "/alerts/settings",
+        headers=h,
+        json={
+            "briefing_weekdays_only": False,  # the test morning is a Saturday
+            "briefing_sections": ["ratings", "earnings"],
+        },
+    )
+    assert r.json()["briefing_sections"] == ["ratings", "earnings"]
+    morning = datetime(2026, 12, 5, 13, 5, tzinfo=UTC)  # Saturday 08:05 Toronto
     ch.sent.clear()
     db.expire_all()  # the API changed the settings in its own session
     res = await run_alerts(db, morning, ch, user_ids=[uid])
@@ -271,6 +284,7 @@ async def test_alerts_flow(client: httpx.AsyncClient, db: AsyncSession) -> None:
     brief = "\n".join(ch.sent)
     assert "Daily briefing" in brief and "2 stocks watched" in brief
     assert "**AAA** Hold → Buy" in brief
+    assert "Biggest score moves" not in brief  # section switched off
     res = await run_alerts(db, morning + timedelta(minutes=15), ch, user_ids=[uid])
     assert res["briefings"] == 0
     preview = await client.get("/alerts/briefing", headers=h)

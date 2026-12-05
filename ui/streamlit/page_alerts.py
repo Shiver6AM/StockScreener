@@ -66,27 +66,39 @@ def _model_choice(models: list[dict[str, Any]], key: str, current: int | None = 
     )
 
 
-def _params_form(kind: str, kinds: dict[str, Any], models: list[dict[str, Any]]) -> dict[str, Any]:
-    """Inputs for one rule kind; returns its params."""
+def _params_form(
+    kind: str,
+    kinds: dict[str, Any],
+    models: list[dict[str, Any]],
+    initial: dict[str, Any] | None = None,
+    prefix: str = "ar",
+) -> dict[str, Any]:
+    """Inputs for one rule kind, starting from `initial` (a saved rule) or the defaults;
+    returns its params. `prefix` keeps widget keys apart (new rule vs editing rule N)."""
     defaults = next(k["defaults"] for k in kinds["kinds"] if k["kind"] == kind)
+    defaults = {**defaults, **(initial or {})}
     p: dict[str, Any] = {}
     if kind == "rating_change":
-        p["profile_id"] = _model_choice(models, "ar-model-rc")
+        p["profile_id"] = _model_choice(models, f"{prefix}-model-rc", defaults.get("profile_id"))
         p["to_ratings"] = st.multiselect(
-            "Only when the new rating is (empty = any change)", kinds["ratings"], key="ar-to"
+            "Only when the new rating is (empty = any change)",
+            kinds["ratings"],
+            default=defaults.get("to_ratings", []),
+            key=f"{prefix}-to",
         )
     elif kind == "score_cross":
-        p["profile_id"] = _model_choice(models, "ar-model-sc")
+        p["profile_id"] = _model_choice(models, f"{prefix}-model-sc", defaults.get("profile_id"))
         c1, c2 = st.columns(2)
         p["direction"] = c1.radio(
             "Direction",
             ["above", "below"],
             horizontal=True,
-            key="ar-dir",
+            key=f"{prefix}-dir",
+            index=0 if defaults.get("direction", "above") == "above" else 1,
             format_func=lambda d: "Rises above" if d == "above" else "Falls below",
         )
         p["threshold"] = c2.slider(
-            "Score level (0-100)", 0, 100, int(defaults["threshold"]), key="ar-thr"
+            "Score level (0-100)", 0, 100, int(defaults["threshold"]), key=f"{prefix}-thr"
         )
     elif kind == "pattern":
         labels = {e["key"]: e["label"] for e in kinds["patterns"]}
@@ -95,7 +107,7 @@ def _params_form(kind: str, kinds: dict[str, Any], models: list[dict[str, Any]])
             list(labels),
             default=defaults["events"],
             format_func=lambda k: labels[k],
-            key="ar-pat",
+            key=f"{prefix}-pat",
         )
     elif kind == "insider_buying":
         p["min_value_usd"] = st.number_input(
@@ -104,7 +116,7 @@ def _params_form(kind: str, kinds: dict[str, Any], models: list[dict[str, Any]])
             100_000_000,
             int(defaults["min_value_usd"]),
             step=25_000,
-            key="ar-ins",
+            key=f"{prefix}-ins",
         )
     elif kind == "news_event":
         labels = {e["key"]: e["label"] for e in kinds["news_events"]}
@@ -113,7 +125,7 @@ def _params_form(kind: str, kinds: dict[str, Any], models: list[dict[str, Any]])
             list(labels),
             default=defaults["events"],
             format_func=lambda k: labels[k],
-            key="ar-news",
+            key=f"{prefix}-news",
         )
         p["min_relevance"] = st.slider(
             "How clearly the headline must be about the stock",
@@ -121,16 +133,16 @@ def _params_form(kind: str, kinds: dict[str, Any], models: list[dict[str, Any]])
             1.0,
             float(defaults["min_relevance"]),
             0.05,
-            key="ar-rel",
+            key=f"{prefix}-rel",
             help="0.5 = the default. Higher = fewer headlines that only mention the stock.",
         )
     elif kind == "pump_warning":
         p["min_risk"] = st.slider(
-            "Warning strength", 0.1, 1.0, float(defaults["min_risk"]), 0.05, key="ar-pump"
+            "Warning strength", 0.1, 1.0, float(defaults["min_risk"]), 0.05, key=f"{prefix}-pump"
         )
     elif kind == "earnings_soon":
         p["days_ahead"] = st.number_input(
-            "Days before the report", 1, 30, int(defaults["days_ahead"]), key="ar-earn"
+            "Days before the report", 1, 30, int(defaults["days_ahead"]), key=f"{prefix}-earn"
         )
     return p
 
@@ -162,6 +174,27 @@ def _rules_tab(kinds: dict[str, Any], models: list[dict[str, Any]]) -> None:
         if c3.button("Delete", key=f"ar-del-{r['id']}", type="tertiary"):
             call(lambda c, rid=r["id"]: c.delete_alert_rule(rid))
             st.rerun()
+        with st.expander("Edit", expanded=False):
+            pre = f"edit{r['id']}"
+            params = _params_form(r["kind"], kinds, models, r["params"], prefix=pre)
+            wl_opts: list[int | None] = [None, *wl_names]
+            cur = r["watchlist_id"] if r["watchlist_id"] in wl_opts else None
+            wl_id = st.selectbox(
+                "For stocks on",
+                wl_opts,
+                index=wl_opts.index(cur),
+                format_func=lambda v: "All my watchlists" if v is None else wl_names[v],
+                key=f"{pre}-wl",
+            )
+            if st.button("Save changes", key=f"{pre}-save"):
+                body = {
+                    "kind": r["kind"],
+                    "params": params,
+                    "watchlist_id": wl_id,
+                    "enabled": r["enabled"],
+                }
+                if call(lambda c, rid=r["id"], b=body: c.update_alert_rule(rid, b)):
+                    st.rerun()
 
     st.subheader("Add a rule")
     kind = st.selectbox(
@@ -220,7 +253,7 @@ def _history_tab() -> None:
         )
 
 
-def _settings_tab(models: list[dict[str, Any]]) -> None:
+def _settings_tab(kinds: dict[str, Any], models: list[dict[str, Any]]) -> None:
     s = call(lambda c: c.alert_settings())
     if s is None:
         return
@@ -235,10 +268,15 @@ def _settings_tab(models: list[dict[str, Any]]) -> None:
             "Copy Webhook URL. Use a private channel only you can read.",
         )
         enabled = st.toggle("Send alerts", value=s["enabled"])
+        common = [z for z in TIMEZONES if z in kinds.get("timezones", TIMEZONES)]
+        zones = common + [z for z in kinds.get("timezones", []) if z not in common]
+        if s["timezone"] not in zones:
+            zones.insert(0, s["timezone"])
         tz = st.selectbox(
             "Your time zone",
-            TIMEZONES if s["timezone"] in TIMEZONES else [s["timezone"], *TIMEZONES],
-            index=(TIMEZONES.index(s["timezone"]) if s["timezone"] in TIMEZONES else 0),
+            zones,
+            index=zones.index(s["timezone"]),
+            help="Type to search, for example 'Paris' or 'Tokyo'.",
         )
         quiet = st.toggle("Quiet hours", value=bool(s["quiet_start"]))
         c1, c2 = st.columns(2)
@@ -257,6 +295,18 @@ def _settings_tab(models: list[dict[str, Any]]) -> None:
         )
         with c2:
             profile = _model_choice(models, "brief-model", s["briefing_profile_id"])
+        weekdays = st.toggle(
+            "Weekdays only",
+            value=s["briefing_weekdays_only"],
+            help="Off = also on Saturdays and Sundays.",
+        )
+        labels = {x["key"]: x["label"] for x in kinds["briefing_sections"]}
+        sections = st.multiselect(
+            "Include",
+            list(labels),
+            default=[k for k in s["briefing_sections"] if k in labels],
+            format_func=lambda k: labels[k],
+        )
         saved = st.form_submit_button("Save", type="primary")
     if saved:
         body: dict[str, Any] = {
@@ -265,7 +315,12 @@ def _settings_tab(models: list[dict[str, Any]]) -> None:
             "max_per_hour": per_hour,
             "briefing_enabled": brief,
             "briefing_hour": hour,
+            "briefing_weekdays_only": weekdays,
         }
+        if sections:
+            body["briefing_sections"] = sections
+        else:
+            st.warning("Pick at least one briefing section; sections were left as they were.")
         if url.strip():
             body["webhook_url"] = url.strip()
         if quiet:
@@ -312,7 +367,7 @@ def alerts_page() -> None:
     with history_tab:
         _history_tab()
     with settings_tab:
-        _settings_tab(models)
+        _settings_tab(kinds, models)
     with briefing_tab:
         _briefing_tab(models)
     st.caption(DISCLAIMER)

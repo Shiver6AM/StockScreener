@@ -12,7 +12,7 @@ from stockscreener.providers.bankofcanada import parse_observations
 from stockscreener.providers.base import ProviderError, SymbolRef, with_retries
 from stockscreener.providers.router import PriceRouter
 from stockscreener.providers.tiingo import parse_prices, split_adjust
-from stockscreener.providers.wikipedia import parse_sp500, parse_tsx60
+from stockscreener.providers.wikipedia import parse_sp500, parse_tsx, parse_tsx60
 from stockscreener.providers.yahoo import frame_from_yf, split_download
 
 from ..helpers import FIXTURES, FakePriceProvider, synthetic_bars, yf_fixture
@@ -100,6 +100,15 @@ def test_wikipedia_tsx60_parse() -> None:
     entries = parse_tsx60((FIXTURES / "wiki_tsx60.html").read_text())
     assert len(entries) == 6
     assert all(e.market == Market.TSX and e.symbol and "." not in e.symbol[-3:] for e in entries)
+
+
+def test_wikipedia_tsx_composite_parse() -> None:
+    entries = parse_tsx((FIXTURES / "wiki_tsx_composite.html").read_text())
+    by = {e.symbol: e for e in entries}
+    assert len(entries) == 24 and all(e.market == Market.TSX for e in entries)
+    assert {"RY", "BBD.B", "GIB.A", "TECK.B", "AP.UN"} <= set(by)
+    assert by["BBD.B"].name == "Bombardier Inc." and by["BBD.B"].sector == "Industrials"
+    assert by["RY"].industry
 
 
 def test_wikipedia_missing_table() -> None:

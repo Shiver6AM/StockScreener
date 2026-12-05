@@ -96,7 +96,7 @@ def data_bootstrap() -> None:
 
 @data_app.command("universes")
 def data_universes() -> None:
-    """Refresh S&P 500 and S&P/TSX 60 membership."""
+    """Refresh S&P 500, S&P/TSX 60 and S&P/TSX Composite membership."""
     _run_job("sync_universes")
 
 
@@ -168,7 +168,7 @@ app.add_typer(research_app, name="research")
 def research_run(
     user_id: int = typer.Option(..., help="Owner (see list-users)."),
     profile_id: int = typer.Option(..., help="Model to study (id from the Models page)."),
-    universe: str = typer.Option("sp500", help="sp500, tsx60 or both."),
+    universe: str = typer.Option("sp500", help="sp500, tsx60, tsxcomp or both."),
     step: int = typer.Option(5, help="Sample every N sessions."),
     ml: bool = typer.Option(True, help="Include gradient-boosted trees."),
     out: str | None = typer.Option(None, help="Also write report.md/summary.json here."),
@@ -259,7 +259,7 @@ app.add_typer(optimize_app, name="optimize")
 def optimize_run(
     user_id: int = typer.Option(..., help="Owner (see list-users)."),
     profile_id: int = typer.Option(..., help="Model to tune (id from the Models page)."),
-    universe: str = typer.Option("sp500", help="sp500 or tsx60."),
+    universe: str = typer.Option("sp500", help="sp500, tsx60 or tsxcomp."),
     size: str = typer.Option("full", help="quick or full."),
     research_run: int | None = typer.Option(None, help="Also try this research run's weights."),
     deep: bool = typer.Option(False, help="Also search thousands of weightings (R10a)."),

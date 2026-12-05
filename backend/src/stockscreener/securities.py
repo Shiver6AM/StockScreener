@@ -10,7 +10,7 @@ from stockscreener.markets import MARKETS, Market, parse_symbol
 from stockscreener.providers.base import SymbolNotFoundError, SymbolRef
 from stockscreener.providers.router import PriceRouter
 
-TRACKED_LISTS = ("sp500", "tsx60", "benchmarks")
+TRACKED_LISTS = ("sp500", "tsx60", "tsxcomp", "benchmarks")
 
 
 async def find_security(db: AsyncSession, text: str) -> Security | None:

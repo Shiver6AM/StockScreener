@@ -55,7 +55,7 @@ log = logging.getLogger(__name__)
 
 BATCH = 25
 # PIT join dates are only published for the S&P 500 (see report.SURVIVORSHIP)
-PIT_MEMBERSHIP = {"sp500": True, "tsx60": False}
+PIT_MEMBERSHIP = {"sp500": True, "tsx60": False, "tsxcomp": False}
 Membership = list[tuple[date, date | None]] | None
 
 
@@ -87,7 +87,7 @@ async def resolve_universe(
                 raise BacktestError(f"{text} isn't tracked yet: add it to a watchlist first.")
             secs.append(sec)
         return list({s.id: s for s in secs}.values()), {s.id: None for s in secs}
-    if spec.universe in ("sp500", "tsx60"):
+    if spec.universe in ("sp500", "tsx60", "tsxcomp"):
         rows = (
             await db.execute(
                 select(Security, UniverseMember.valid_from, UniverseMember.valid_to)

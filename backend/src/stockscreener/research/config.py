@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from stockscreener.scoring.catalog import CATEGORIES, GROUPS
 from stockscreener.scoring.config import CategoryConfig, GroupConfig, ModelConfig
 
-Universe = Literal["sp500", "tsx60", "both"]
+Universe = Literal["sp500", "tsx60", "tsxcomp", "both"]
 HORIZONS: tuple[int, ...] = (5, 10, 21, 63, 126, 252)
 # What each model is judged on (sessions): swing on weeks, long-term on months
 MAIN_HORIZON = {"swing": 21, "long_term": 126, "custom": 21}

@@ -34,6 +34,11 @@ SURVIVORSHIP = {
         "test. Companies that dropped out (often after doing badly) are missing, so results "
         "are probably too good."
     ),
+    "tsxcomp": (
+        "The TSX Composite's join dates aren't published, so today's members are used for the "
+        "whole test. Companies that dropped out (often after doing badly) are missing, so "
+        "results are probably too good."
+    ),
     "all": (
         "Only stocks we track today are tested. Companies that were delisted or went bankrupt "
         "earlier are missing, so results are probably too good."

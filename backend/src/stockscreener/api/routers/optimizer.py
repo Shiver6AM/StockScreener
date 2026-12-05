@@ -22,7 +22,7 @@ NOT_ADVICE = (
     "Personal research tool, not investment advice. Past results don't predict future ones."
 )
 MAX_ACTIVE = 1
-UNIVERSES = {"sp500": "S&P 500", "tsx60": "S&P/TSX 60"}
+UNIVERSES = {"sp500": "S&P 500", "tsx60": "S&P/TSX 60", "tsxcomp": "S&P/TSX Composite"}
 SIZES = {
     "quick": "Quick (about 25 rule settings; roughly 1-3 hours on the S&P 500)",
     "full": "Full (about 120 rule settings; several hours, leave it overnight)",

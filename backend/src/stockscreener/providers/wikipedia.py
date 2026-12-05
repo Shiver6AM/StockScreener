@@ -2,7 +2,7 @@
 
 - S&P 500: current constituents with "Date added" (removed members aren't listed, so
   history before today is incomplete; see docs/decisions/0002).
-- S&P/TSX 60: current constituents.
+- S&P/TSX 60 and S&P/TSX Composite (about 220 Canadian stocks): current constituents.
 """
 
 import io
@@ -25,7 +25,11 @@ from stockscreener.providers.base import (
 log = logging.getLogger(__name__)
 
 API_URL = "https://en.wikipedia.org/w/api.php"
-PAGES = {"sp500": "List of S&P 500 companies", "tsx60": "S&P/TSX 60"}
+PAGES = {
+    "sp500": "List of S&P 500 companies",
+    "tsx60": "S&P/TSX 60",
+    "tsxcomp": "S&P/TSX Composite Index",
+}
 
 
 def _clean(value: Any) -> str | None:
@@ -67,7 +71,8 @@ def parse_sp500(html: str) -> list[UniverseEntry]:
     return entries
 
 
-def parse_tsx60(html: str) -> list[UniverseEntry]:
+def parse_tsx(html: str) -> list[UniverseEntry]:
+    """A TSX constituents table (the TSX 60 and Composite pages share its layout)."""
     tables = pd.read_html(io.StringIO(html))
     table = None
     for must in ({"symbol", "company"}, {"ticker", "company"}, {"symbol", "name"}):
@@ -77,10 +82,11 @@ def parse_tsx60(html: str) -> list[UniverseEntry]:
         except ProviderError:
             continue
     if table is None:
-        raise ProviderError("TSX 60 constituents table not found.")
+        raise ProviderError("TSX constituents table not found.")
     sym_col = "symbol" if "symbol" in table.columns else "ticker"
     name_col = "company" if "company" in table.columns else "name"
     sector_col = next((c for c in table.columns if "sector" in c), None)
+    industry_col = next((c for c in table.columns if "industry" in c), None)
     entries = []
     for row in table.to_dict("records"):
         symbol = _clean(row.get(sym_col))
@@ -94,12 +100,15 @@ def parse_tsx60(html: str) -> list[UniverseEntry]:
                 market=Market.TSX,
                 name=_clean(row.get(name_col)) or symbol,
                 sector=_clean(row.get(sector_col)) if sector_col else None,
-                industry=None,
+                industry=_clean(row.get(industry_col)) if industry_col else None,
                 cik=None,
                 added_on=None,
             )
         )
     return entries
+
+
+parse_tsx60 = parse_tsx
 
 
 def _parse_date(text: str | None) -> date | None:
@@ -144,4 +153,4 @@ class WikipediaUniverse:
         if list_slug not in PAGES:
             raise ProviderError(f"Unknown list {list_slug}")
         html = await self._page_html(PAGES[list_slug])
-        return parse_sp500(html) if list_slug == "sp500" else parse_tsx60(html)
+        return parse_sp500(html) if list_slug == "sp500" else parse_tsx(html)

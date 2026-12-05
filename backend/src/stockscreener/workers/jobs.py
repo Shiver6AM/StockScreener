@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from stockscreener.config import get_settings
 from stockscreener.constants import (
@@ -25,14 +26,18 @@ from stockscreener.ingestion.fundamentals import (
 )
 from stockscreener.ingestion.fx import ingest_fx
 from stockscreener.ingestion.membership_history import backfill_prices, import_history
-from stockscreener.ingestion.news import ingest_news, securities_with_recent_news
+from stockscreener.ingestion.news import (
+    ingest_news,
+    ingest_security_news,
+    securities_with_recent_news,
+)
 from stockscreener.ingestion.news_signals import compute_news_signals
 from stockscreener.ingestion.prices import ingest_prices
 from stockscreener.ingestion.signals import compute_signals
 from stockscreener.ingestion.snapshots import collect_snapshots
-from stockscreener.ingestion.tracking import save_usage, track_job
+from stockscreener.ingestion.tracking import JobContext, save_usage, track_job
 from stockscreener.ingestion.universes import ensure_benchmarks, sync_universe
-from stockscreener.markets import display_symbol
+from stockscreener.markets import Market, display_symbol
 from stockscreener.notify import notify_admin
 from stockscreener.providers.bankofcanada import BankOfCanadaFx
 from stockscreener.providers.base import ProviderError
@@ -48,7 +53,7 @@ from stockscreener.securities import tracked_securities
 
 log = logging.getLogger(__name__)
 
-UNIVERSE_MIN = {"sp500": 480, "tsx60": 55}
+UNIVERSE_MIN = {"sp500": 480, "tsx60": 55, "tsxcomp": 190}
 
 
 async def heartbeat(ctx: dict[str, Any]) -> str:
@@ -76,7 +81,7 @@ async def resource_monitor(ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 async def sync_universes(ctx: dict[str, Any]) -> dict[str, Any]:
-    """Refresh S&P 500 and S&P/TSX 60 membership (weekly)."""
+    """Refresh S&P 500, S&P/TSX 60 and S&P/TSX Composite membership (weekly)."""
     provider = WikipediaUniverse()
     async with track_job("sync_universes") as job, get_sessionmaker()() as db:
         await ensure_benchmarks(db)
@@ -173,7 +178,10 @@ async def daily_fx(ctx: dict[str, Any]) -> dict[str, Any]:
 
 
 async def backfill_security(ctx: dict[str, Any], security_id: int) -> dict[str, Any]:
-    """Fetch history and signals for one security (e.g. just added to a watchlist)."""
+    """Everything for one security that was just added (e.g. found with the stock search and
+    put on a watchlist): prices, technical signals, fundamentals (SEC for US companies that
+    file with it, Yahoo otherwise), earnings, recent news and the score. Each step runs even
+    if an earlier one fails."""
     router = default_router()
     async with track_job("backfill_security") as job, get_sessionmaker()() as db:
         sec = await db.scalar(select(Security).where(Security.id == security_id))
@@ -187,7 +195,52 @@ async def backfill_security(ctx: dict[str, Any], security_id: int) -> dict[str, 
         for w in report.warnings + [f"no data for {m}" for m in report.missing]:
             job.warn(w)
         job.details["signals_written"] = await compute_signals(db, [sec])
+        if not report.rows_written:
+            return job.details
+        for step in (_new_fundamentals, _new_news, _new_score):
+            try:
+                await step(db, sec, job)
+            except Exception as exc:  # one source failing shouldn't stop the others
+                await db.rollback()
+                job.warn(f"{step.__name__.removeprefix('_new_')}: {str(exc)[:200]}")
         return job.details
+
+
+async def _new_fundamentals(db: AsyncSession, sec: Security, job: JobContext) -> None:
+    details = job.details
+    report = FundReport()
+    client = SecClient()
+    if client.configured and sec.market == Market.US.value:
+        await sync_cik_map(db, client, [sec])
+        if sec.fundamentals_source == "sec":
+            report = await update_sec(db, client, [sec])
+    else:
+        sec.fundamentals_source = "yahoo"
+        await db.commit()
+    yahoo = YahooFundamentals()
+    await update_earnings(db, yahoo, sec, report)
+    if sec.fundamentals_source != "sec":
+        await update_yahoo_statements(db, yahoo, sec, report)
+    await db.commit()
+    details["fundamentals_source"] = sec.fundamentals_source
+    details["facts_updated"] = len(report.facts_updated)
+    for w in report.warnings[:20]:
+        job.warn(w)
+    details["fundamental_signals"] = await compute_fundamental_signals(db, [sec], {sec.id})
+
+
+async def _new_news(db: AsyncSession, sec: Security, job: JobContext) -> None:
+    details = job.details
+    report = await ingest_security_news(db, sec)
+    details["news_items"] = report.new_items
+    details["news_signals"] = await compute_news_signals(db, {sec.id})
+
+
+async def _new_score(db: AsyncSession, sec: Security, job: JobContext) -> None:
+    details = job.details
+    from stockscreener.scoring.service import score_universe
+
+    details["scores"] = await score_universe(db, [sec])
 
 
 async def bootstrap(ctx: dict[str, Any]) -> dict[str, Any]:

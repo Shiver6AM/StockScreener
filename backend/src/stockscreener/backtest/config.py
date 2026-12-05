@@ -9,7 +9,7 @@ from stockscreener.scoring.config import RATINGS
 
 Rating = Literal["Strong Sell", "Sell", "Hold", "Buy", "Strong Buy"]
 Mode = Literal["portfolio", "event_study", "time_machine"]
-Universe = Literal["all", "sp500", "tsx60", "watchlist", "symbols"]
+Universe = Literal["all", "sp500", "tsx60", "tsxcomp", "watchlist", "symbols"]
 
 
 _ENTRY: list[Rating] = ["Strong Buy", "Buy"]

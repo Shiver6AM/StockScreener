@@ -1,4 +1,4 @@
-"""Index membership lists (S&P 500, S&P/TSX 60) and benchmark ETFs."""
+"""Index membership lists (S&P 500, S&P/TSX 60, S&P/TSX Composite) and benchmark ETFs."""
 
 import logging
 from dataclasses import dataclass
@@ -16,6 +16,10 @@ log = logging.getLogger(__name__)
 LISTS = {
     "sp500": ("S&P 500", "Large-cap US stocks. Source: Wikipedia."),
     "tsx60": ("S&P/TSX 60", "Large-cap Canadian stocks. Source: Wikipedia."),
+    "tsxcomp": (
+        "S&P/TSX Composite",
+        "About 220 large and mid-size Canadian stocks (includes the TSX 60). Source: Wikipedia.",
+    ),
     "benchmarks": ("Benchmarks", "Market benchmark ETFs used for relative strength."),
 }
 

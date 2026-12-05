@@ -83,14 +83,18 @@ def warnings_for(
     if membership and membership.get("history"):
         if membership.get("warning"):
             out.append(str(membership["warning"]))
-    elif isinstance(first, date) and first.year < SURVIVORSHIP_YEAR and spec.universe != "tsx60":
+    elif (
+        isinstance(first, date)
+        and first.year < SURVIVORSHIP_YEAR
+        and spec.universe not in ("tsx60", "tsxcomp")
+    ):
         out.append(
             f"Before {SURVIVORSHIP_YEAR} the S&P 500 list lacks companies that were later removed "
             "(survivorship bias): early years look better than they really were."
         )
-    if spec.universe in ("tsx60", "both"):
+    if spec.universe in ("tsx60", "tsxcomp", "both"):
         out.append(
-            "TSX 60 uses today's members for every year (no join/leave history): Canadian "
+            "TSX lists use today's members for every year (no join/leave history): Canadian "
             "results are flattered by survivorship."
         )
     if spec.include_holdout:

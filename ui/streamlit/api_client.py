@@ -88,6 +88,10 @@ class ApiClient:
         result: list[dict[str, Any]] = self._request("GET", "/securities/search", params={"q": q})
         return result
 
+    def lookup(self, q: str) -> dict[str, Any]:
+        result: dict[str, Any] = self._request("GET", "/securities/lookup", params={"q": q})
+        return result
+
     def security(self, symbol: str) -> dict[str, Any]:
         result: dict[str, Any] = self._request("GET", f"/securities/{symbol}")
         return result

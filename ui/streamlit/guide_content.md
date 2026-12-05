@@ -450,7 +450,7 @@ a volume spike has to be, and so on. The defaults are the usual textbook setting
 
 <!-- section: screener | title: Screener -->
 ### What you're looking at
-Every tracked stock (S&P 500, S&P/TSX 60 and your watchlists) ranked by its score under the
+Every tracked stock (S&P 500, S&P/TSX Composite, which includes the TSX 60, and your watchlists) ranked by its score under the
 chosen model. Scores are updated each evening after the day's data comes in, and soon after you
 save a model.
 
@@ -476,7 +476,8 @@ index (SPY for US stocks, XIU for Canadian ones).
 ### The choices
 - **Model and version**: test the current settings, or an older version to see if a change
   helped.
-- **Stocks**: S&P 500, S&P/TSX 60, everything tracked, your watchlists, or a few symbols.
+- **Stocks**: S&P 500, S&P/TSX 60, S&P/TSX Composite (about 220 Canadian stocks), everything
+  tracked, your watchlists, or a few symbols.
 - **Rules**: which ratings to buy on and sell on, the most stocks held at once (each gets an equal
   share), how often to look for new buys, stop-loss, trailing stop, profit target and a maximum
   holding time. The defaults suit the model's horizon.

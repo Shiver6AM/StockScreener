@@ -3,6 +3,7 @@
 from typing import Any
 
 from common import DISCLAIMER, call, fmt_num, fmt_pct, open_stock, profile_picker, rating_text
+from finder import add_button, find_stock
 
 import streamlit as st
 
@@ -68,29 +69,22 @@ def watchlist_page() -> None:
             st.session_state.pop("watchlist_id", None)
             st.rerun()
 
-    with st.form("add", clear_on_submit=True):
-        c1, c2 = st.columns([4, 1])
-        symbol = c1.text_input(
-            "Add a ticker",
-            placeholder="e.g. AAPL, MSFT, RY.TO, SHOP.TO",
-            label_visibility="collapsed",
+    with st.expander("Add a stock", expanded=True):
+        hit = find_stock("wl_find")
+        if hit:
+            list_name = next(w["name"] for w in lists if w["id"] == wl_id)
+            add_button(hit, wl_id, list_name, key="wl_add")
+        st.caption(
+            "Search US exchanges and the Toronto Stock Exchange by company name or ticker, "
+            "pick the right listing, and the app fetches its data."
         )
-        if c2.form_submit_button("Add", type="primary", use_container_width=True) and symbol:
-            with st.spinner(f"Looking up {symbol.upper()}…"):
-                added = call(lambda c: c.add_to_watchlist(wl_id, symbol))
-            if added:
-                msg = f"Added {added['symbol']} ({added['name']})."
-                if added["status"] == "loading":
-                    msg += " Price history is loading in the background (about a minute)."
-                st.success(msg)
-    st.caption("Canadian (TSX) tickers end in .TO, e.g. RY.TO.")
 
     detail = call(lambda c: c.watchlist(wl_id))
     if not detail:
         return
     items = detail["items"]
     if not items:
-        st.info("This list is empty. Add a ticker above to get started.")
+        st.info("This list is empty. Add a stock above to get started.")
         return
     profile = profile_picker("watchlist_profile")
     scores = call(lambda c: c.watchlist_scores(wl_id, profile["id"] if profile else None))

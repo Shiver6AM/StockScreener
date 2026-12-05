@@ -21,6 +21,7 @@ from stockscreener.db.models import (
     SocialPostLink,
     SocialSource,
 )
+from stockscreener.db.session import rollback_and_reload
 from stockscreener.ingestion.news import _candidates, available_time
 from stockscreener.ingestion.tracking import save_usage
 from stockscreener.news.dedup import simhash
@@ -245,13 +246,9 @@ async def ingest_social(
             src.consecutive_failures = 0
             src.last_status = "ok"
         except ProviderError as exc:
-            await db.rollback()
+            await rollback_and_reload(db, sources)
             authors.cache.clear()  # rolled-back objects must be reloaded
             errors[f"{provider.platform}_{provider.mode}"] += 1
-            refreshed = await db.get(SocialSource, src.id)
-            if refreshed is None:
-                continue
-            src = refreshed
             src.consecutive_failures = (src.consecutive_failures or 0) + 1
             src.last_status = str(exc)[:300]
             report.failures[f"r/{src.community}"] = str(exc)[:200]

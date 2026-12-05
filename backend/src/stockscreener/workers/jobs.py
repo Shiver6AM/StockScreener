@@ -16,13 +16,14 @@ from stockscreener.constants import (
     WORKER_HEARTBEAT_KEY,
 )
 from stockscreener.db.models import NewsItem, PriceBar, Security, UniverseMember
-from stockscreener.db.session import get_sessionmaker
+from stockscreener.db.session import get_sessionmaker, rollback_and_reload
 from stockscreener.ingestion.fundamental_signals import compute_fundamental_signals
 from stockscreener.ingestion.fundamentals import (
     FundReport,
     sync_cik_map,
     update_earnings,
     update_sec,
+    update_yahoo,
     update_yahoo_statements,
 )
 from stockscreener.ingestion.fx import ingest_fx
@@ -206,7 +207,7 @@ async def backfill_security(ctx: dict[str, Any], security_id: int) -> dict[str, 
             try:
                 await step(db, sec, job)
             except Exception as exc:  # one source failing shouldn't stop the others
-                await db.rollback()
+                await rollback_and_reload(db, [sec])
                 job.warn(f"{step.__name__.removeprefix('_new_')}: {str(exc)[:200]}")
         return job.details
 
@@ -347,14 +348,7 @@ async def yahoo_fundamentals(ctx: dict[str, Any]) -> dict[str, Any]:
     async with track_job("yahoo_fundamentals") as job, get_sessionmaker()() as db:
         secs = await tracked_securities(db)
         report = FundReport()
-        for sec in secs:
-            try:
-                await update_earnings(db, yahoo, sec, report)
-                if sec.fundamentals_source != "sec":
-                    await update_yahoo_statements(db, yahoo, sec, report)
-            except ProviderError as exc:
-                await db.rollback()
-                report.warnings.append(f"{display_symbol(sec.symbol, sec.market)}: {exc}")
+        await update_yahoo(db, yahoo, secs, report)
         job.details.update(
             statements_updated=len(report.facts_updated),
             yahoo_requests=yahoo.requests,

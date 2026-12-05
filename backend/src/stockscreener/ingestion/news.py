@@ -19,6 +19,7 @@ from stockscreener.db.models import (
     Watchlist,
     WatchlistItem,
 )
+from stockscreener.db.session import rollback_and_reload
 from stockscreener.markets import Market
 from stockscreener.news.dedup import same_story, simhash
 from stockscreener.news.events import classify
@@ -299,11 +300,7 @@ async def ingest_news(
             src.consecutive_failures = 0
             src.last_status = "ok"
         except ProviderError as exc:
-            await db.rollback()
-            refreshed = await db.get(NewsSource, src.id)
-            if refreshed is None:
-                continue
-            src = refreshed
+            await rollback_and_reload(db, sources)
             src.consecutive_failures = (src.consecutive_failures or 0) + 1
             src.last_status = str(exc)[:300]
             report.failures[src.name] = str(exc)[:200]

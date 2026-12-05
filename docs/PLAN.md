@@ -193,7 +193,11 @@ Plan and research in `docs/MODEL_OPTIMIZATION.md`. Pieces need approval one by o
   changes), former members as securities, price backfill (Yahoo, then Tiingo free tier),
   coverage per year in backtests/research/optimizer, `data history` / `data former-prices`
   (ADR 0011) — 2026-12-05
-- [ ] R3, R6, R9: not approved yet
+- [x] R3 new signals: 12-1 momentum, 1-month reversal (own groups), gross profitability,
+  valuation vs sector peers (cross-sectional, stored nightly + weekly full history), insider
+  buying without routine traders (4 years of Form 4s); saved models get new signals at weight
+  0 (`schema_version` 2) (ADR 0012) — 2026-12-05
+- [ ] R6, R9: not approved yet
 
 ### B5. Stock search and more TSX stocks *(requested 2026-12-04, built 2026-12-05)*
 

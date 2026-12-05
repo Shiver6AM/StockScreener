@@ -3,17 +3,18 @@
 Weights are relative inside each level: categories are compared with categories, groups
 with the other groups in their category, signals with the other signals in their group.
 A weight of 0 switches something off. Signals not listed in a group get weight 1, so new
-signals join the model automatically.
+signals join the model automatically. The exception: a model saved before a signal existed
+(older `schema_version`) gets it with weight 0 when loaded, so it keeps scoring as it did.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from stockscreener.scoring.catalog import CATEGORIES, GROUP_BY_KEY, GROUPS
+from stockscreener.scoring.catalog import CATEGORIES, GROUP_BY_KEY, GROUPS, newer_than
 from stockscreener.technicals.settings import TechnicalSettings
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2  # 2: R3 signals (12-1 momentum, reversal, gross profitability, ...)
 Horizon = Literal["swing", "long_term", "custom"]
 RATINGS = ("Strong Sell", "Sell", "Hold", "Buy", "Strong Buy")
 
@@ -125,6 +126,35 @@ class ModelConfig(_Strict):
     # indicator settings (R10b): technical signals are recomputed when they aren't the defaults
     technicals: TechnicalSettings = Field(default_factory=TechnicalSettings)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _stored_version(cls, data: Any) -> Any:
+        # stored and posted configs always carry their version; one without it predates it
+        if isinstance(data, dict) and "schema_version" not in data:
+            return {**data, "schema_version": 1}
+        return data
+
+    @model_validator(mode="after")
+    def _upgrade(self) -> "ModelConfig":
+        """Write the signals and groups added since this model was saved, switched off, so
+        it scores exactly as before (the model editor then shows them at 0)."""
+        if self.schema_version >= SCHEMA_VERSION:
+            return self
+        groups, signals = newer_than(self.schema_version)
+        new_groups = {g.key for g in groups}
+        for g in groups:
+            cc = self.categories.get(g.category)
+            if cc is not None and g.key not in cc.groups:
+                cc.groups[g.key] = GroupConfig(weight=0.0)
+        for e in signals:
+            cc = self.categories.get(e.category)
+            if cc is None or e.group in new_groups:
+                continue
+            gc = cc.groups.setdefault(e.group, GroupConfig())
+            gc.signals.setdefault(e.signal_type, 0.0)
+        self.schema_version = SCHEMA_VERSION
+        return self
+
     @model_validator(mode="after")
     def _known_keys(self) -> "ModelConfig":
         for cat, cc in self.categories.items():
@@ -162,6 +192,7 @@ def _g(weight: float, half_life: float | None = None, **signals: float) -> Group
 
 def swing_default() -> ModelConfig:
     return ModelConfig(
+        schema_version=SCHEMA_VERSION,
         horizon="swing",
         description=(
             "Days to weeks. Technicals and momentum count most, plus news and earnings "
@@ -176,6 +207,8 @@ def swing_default() -> ModelConfig:
                 volume=_g(0.8),
                 relative=_g(0.8),
                 range=_g(0.4),
+                longmom=_g(0.3),
+                reversal=_g(0.5),
                 chart_events=_g(1.0, 5),
                 candles=_g(0.4, 3),
             ),
@@ -185,7 +218,7 @@ def swing_default() -> ModelConfig:
                 quality=_g(0.5),
                 balance_sheet=_g(0.3),
                 valuation=_g(0.5),
-                insiders=_g(1.0, 20),
+                insiders=_g(1.0, 20, insider__net_buying_90d=0.5, insider__opportunistic_90d=1.0),
                 earnings=_g(1.5, 20),
             ),
             "news": _cat(
@@ -205,6 +238,7 @@ def swing_default() -> ModelConfig:
 
 def long_term_default() -> ModelConfig:
     return ModelConfig(
+        schema_version=SCHEMA_VERSION,
         horizon="long_term",
         description=(
             "About 18 months. Fundamentals count most (valuation, growth, quality, insider "
@@ -219,16 +253,18 @@ def long_term_default() -> ModelConfig:
                 volume=_g(0.5),
                 relative=_g(1.0),
                 range=_g(0.5),
+                longmom=_g(1.2),
+                reversal=_g(0.0),
                 chart_events=_g(0.5, 20),
                 candles=_g(0.0, 3),
             ),
             "fundamental": _cat(
                 0.65,
                 growth=_g(1.2),
-                quality=_g(1.2),
+                quality=_g(1.2, None, fundamental__gross_profitability=1.5),
                 balance_sheet=_g(0.8),
-                valuation=_g(1.3),
-                insiders=_g(1.0, 60),
+                valuation=_g(1.3, None, fundamental__value_vs_sector=1.5),
+                insiders=_g(1.0, 60, insider__net_buying_90d=0.5, insider__opportunistic_90d=1.5),
                 earnings=_g(0.8, 60),
             ),
             "news": _cat(

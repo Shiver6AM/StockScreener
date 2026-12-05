@@ -72,7 +72,23 @@ FUNDAMENTAL_SIGNALS: list[FundSignalDef] = [
         "ps",
         "Cheapest in 5 years scores +1, most expensive -1 (needs 2+ years).",
     ),
+    FundSignalDef(
+        "fundamental.gross_profitability",
+        "Gross profit on assets (TTM)",
+        "gross_profitability",
+        "Gross profit / total assets: 40% or more scores +1, 15% scores 0, -10% or less -1. "
+        "Not used for banks and insurers.",
+    ),
 ]
+# Cross-sectional (needs every stock's valuation on the day): computed by
+# ingestion/sector_signals.py, not by fundamental_signal_frame.
+SECTOR_VALUE_SIGNAL = FundSignalDef(
+    "fundamental.value_vs_sector",
+    "Valuation vs sector peers",
+    "value_rank",
+    "Earnings and sales yield ranked against the same sector that day: cheapest +1, most "
+    "expensive -1 (needs 5+ peers).",
+)
 INSIDER_SIGNAL = FundSignalDef(
     "insider.net_buying_90d",
     "Insider net buying (90 days)",
@@ -80,11 +96,19 @@ INSIDER_SIGNAL = FundSignalDef(
     "Open-market buys minus sales (excluding pre-planned 10b5-1 sales) as a share of "
     "market value; 0.05% of market value scores +/-1.",
 )
+OPPORTUNISTIC_SIGNAL = FundSignalDef(
+    "insider.opportunistic_90d",
+    "Insider net buying, routine traders left out (90 days)",
+    "insider_opp_ratio",
+    "Like insider net buying, but leaving out insiders who trade in the same month every "
+    "year (routine trades say little; Cohen, Malloy & Pomorski 2012).",
+)
+INSIDER_SIGNALS = [INSIDER_SIGNAL, OPPORTUNISTIC_SIGNAL]
 EVENT_LABELS = {
     "event.earnings_surprise": "Earnings surprise",
     "event.insider_cluster_buy": "Insider cluster buy",
 }
-FUND_SIGNAL_TYPES = [s.key for s in FUNDAMENTAL_SIGNALS] + [INSIDER_SIGNAL.key]
+FUND_SIGNAL_TYPES = [s.key for s in FUNDAMENTAL_SIGNALS] + [s.key for s in INSIDER_SIGNALS]
 
 SIGNAL_SCHEMA = {
     "date": pl.Date(),
@@ -121,6 +145,7 @@ def fundamental_signal_frame(daily: pl.DataFrame) -> pl.DataFrame:
         "fundamental.fcf_yield": _clip(pl.col("fcf_yield") / 0.08),
         "fundamental.pe_vs_history": 1 - 2 * pl.col("pe_pct"),
         "fundamental.ps_vs_history": 1 - 2 * pl.col("ps_pct"),
+        "fundamental.gross_profitability": _clip((pl.col("gross_profitability") - 0.15) / 0.25),
     }
     frames = []
     for s in FUNDAMENTAL_SIGNALS:
@@ -135,51 +160,87 @@ def fundamental_signal_frame(daily: pl.DataFrame) -> pl.DataFrame:
             .drop_nulls(["score"])
             .filter(pl.col("score").is_finite())
         )
-    if "insider_net_ratio" in df.columns:
-        frames.append(
-            df.select(
-                "date",
-                pl.lit(INSIDER_SIGNAL.key).alias("signal_type"),
-                pl.col("insider_net_ratio").alias("value"),
-                _clip(pl.col("insider_net_ratio") / 0.0005).alias("score"),
-                pl.lit(None, dtype=pl.String).alias("details"),
-            ).drop_nulls(["score"])
-        )
+    for ins in INSIDER_SIGNALS:
+        if ins.value_col in df.columns:
+            frames.append(
+                df.select(
+                    "date",
+                    pl.lit(ins.key).alias("signal_type"),
+                    pl.col(ins.value_col).alias("value"),
+                    _clip(pl.col(ins.value_col) / 0.0005).alias("score"),
+                    pl.lit(None, dtype=pl.String).alias("details"),
+                ).drop_nulls(["score"])
+            )
     return pl.concat(frames).cast(SIGNAL_SCHEMA)  # type: ignore[arg-type]
+
+
+ROUTINE_YEARS = 3
+
+
+def mark_routine(trades: pl.DataFrame) -> pl.DataFrame:
+    """Add `routine`: the insider also traded in the same calendar month in each of the
+    previous three years (Cohen, Malloy & Pomorski 2012). Only trades already public when this
+    one was count, so it's point in time. Insiders with less history aren't routine."""
+    if trades.is_empty():
+        return trades.with_columns(pl.lit(False).alias("routine"))
+    rows = trades.select("insider_name", "transaction_date", "available_at").to_dicts()
+    seen: dict[str, list[tuple[int, int, object]]] = {}
+    for r in rows:
+        seen.setdefault(r["insider_name"], []).append(
+            (r["transaction_date"].year, r["transaction_date"].month, r["available_at"])
+        )
+    flags = []
+    for r in rows:
+        y, m, at = r["transaction_date"].year, r["transaction_date"].month, r["available_at"]
+        past = {(py, pm) for py, pm, pat in seen[r["insider_name"]] if pat <= at}
+        flags.append(all((y - k, m) in past for k in range(1, ROUTINE_YEARS + 1)))
+    return trades.with_columns(pl.Series("routine", flags, dtype=pl.Boolean))
 
 
 def insider_daily_ratio(
     trades: pl.DataFrame, daily: pl.DataFrame, window_days: int = 90
 ) -> pl.DataFrame:
     """Add `insider_net_ratio`: net open-market buying over the trailing window divided by
-    market cap. Only trades already public by each day's close count (available_at)."""
+    market cap, and `insider_opp_ratio`: the same without routine traders' trades. Only trades
+    already public by each day's close count (available_at)."""
     if daily.is_empty():
         return daily
     if trades.is_empty():
-        return daily.with_columns(pl.lit(0.0).alias("insider_net_ratio"))
-    t = trades.filter(
-        pl.col("code").is_in(["P", "S"]) & ~(pl.col("planned_10b5_1") & (pl.col("code") == "S"))
-    ).with_columns(
-        (
-            pl.col("shares")
-            * pl.col("price").fill_null(0)
-            * pl.when(pl.col("code") == "P").then(1).otherwise(-1)
-        ).alias("signed_value")
+        return daily.with_columns(
+            pl.lit(0.0).alias("insider_net_ratio"), pl.lit(0.0).alias("insider_opp_ratio")
+        )
+    t = (
+        mark_routine(trades)
+        .filter(
+            pl.col("code").is_in(["P", "S"]) & ~(pl.col("planned_10b5_1") & (pl.col("code") == "S"))
+        )
+        .with_columns(
+            (
+                pl.col("shares")
+                * pl.col("price").fill_null(0)
+                * pl.when(pl.col("code") == "P").then(1).otherwise(-1)
+            ).alias("signed_value")
+        )
     )
     dates = daily.get_column("date").to_list()
     closes = daily.get_column("close_utc").to_list()
-    rows = t.select("transaction_date", "available_at", "signed_value").to_dicts()
+    rows = t.select("transaction_date", "available_at", "signed_value", "routine").to_dicts()
     ratios: list[float | None] = []
+    opp: list[float | None] = []
     mcaps = daily.get_column("market_cap").to_list()
     for d, close, mcap in zip(dates, closes, mcaps, strict=True):
         start = d - timedelta(days=window_days)
-        net = sum(
-            r["signed_value"]
-            for r in rows
-            if start < r["transaction_date"] <= d and r["available_at"] <= close
-        )
+        live = [
+            r for r in rows if start < r["transaction_date"] <= d and r["available_at"] <= close
+        ]
+        net = sum(r["signed_value"] for r in live)
+        net_opp = sum(r["signed_value"] for r in live if not r["routine"])
         ratios.append(net / mcap if mcap else None)
-    return daily.with_columns(pl.Series("insider_net_ratio", ratios, dtype=pl.Float64))
+        opp.append(net_opp / mcap if mcap else None)
+    return daily.with_columns(
+        pl.Series("insider_net_ratio", ratios, dtype=pl.Float64),
+        pl.Series("insider_opp_ratio", opp, dtype=pl.Float64),
+    )
 
 
 def cluster_buy_score(insiders: int) -> float:
@@ -248,7 +309,7 @@ def daily_panel(
 
 
 def signal_label(signal_type: str) -> str:
-    for s in [*FUNDAMENTAL_SIGNALS, INSIDER_SIGNAL]:
+    for s in [*FUNDAMENTAL_SIGNALS, *INSIDER_SIGNALS, SECTOR_VALUE_SIGNAL]:
         if s.key == signal_type:
             return s.label
     return EVENT_LABELS.get(signal_type, signal_type)

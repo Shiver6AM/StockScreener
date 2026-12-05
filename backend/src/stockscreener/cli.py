@@ -112,6 +112,12 @@ def data_former_prices() -> None:
     _run_job("former_prices")
 
 
+@data_app.command("sector-history")
+def data_sector_history() -> None:
+    """Rebuild the full history of valuation vs sector peers (R3; weekly job)."""
+    _run_job("sector_history")
+
+
 @data_app.command("prices")
 def data_prices() -> None:
     """Fetch new daily prices for tracked securities, then recompute signals."""

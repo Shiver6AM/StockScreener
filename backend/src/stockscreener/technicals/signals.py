@@ -18,7 +18,7 @@ from stockscreener.technicals.settings import DEFAULT_SETTINGS, TechnicalSetting
 @dataclass(frozen=True)
 class SignalDef:
     key: str
-    group: str  # trend | momentum | volatility | volume | relative | range | event | candle
+    group: str  # trend | momentum | ... | longmom | reversal (see scoring/catalog.GROUPS)
     label: str
     value_col: str
     score: pl.Expr
@@ -112,6 +112,22 @@ CONTINUOUS: list[SignalDef] = [
         "Position in 52-week range",
         "range_pos_52w",
         _clip(pl.col("range_pos_52w") * 2 - 1),
+    ),
+    # R3 (docs/MODEL_OPTIMIZATION.md §2): the two best-documented price effects, kept in
+    # their own groups because they point in opposite directions
+    SignalDef(
+        "longmom.ret_12_1",
+        "longmom",
+        "12-month momentum (skipping the last month)",
+        "ret_12_1",
+        _clip(pl.col("ret_12_1") / 40),
+    ),
+    SignalDef(
+        "reversal.ret_21",
+        "reversal",
+        "1-month reversal (last month's losers bounce)",
+        "ret_21",
+        _clip(-pl.col("ret_21") / 15),
     ),
 ]
 

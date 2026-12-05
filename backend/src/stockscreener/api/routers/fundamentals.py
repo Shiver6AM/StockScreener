@@ -38,6 +38,7 @@ SNAPSHOT_METRICS = [
     ("operating_margin", "Operating margin", "pct"),
     ("net_margin", "Net margin", "pct"),
     ("roe", "Return on equity", "pct"),
+    ("gross_profitability", "Gross profit / assets", "pct"),
     ("debt_to_equity", "Debt / equity", "ratio"),
 ]
 VALUATION_METRICS = [

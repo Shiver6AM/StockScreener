@@ -167,6 +167,24 @@ async def update_company(
 
     # 2) Insider trades (Form 4) within the history window
     cutoff = (now - timedelta(days=get_settings().insider_history_days)).date()
+    if sec.insider_history_from is None or sec.insider_history_from > cutoff:
+        # the window grew (or this is the first run): fetch Form 4s skipped as too old
+        have = set(
+            await db.scalars(
+                select(InsiderTransaction.accession)
+                .where(InsiderTransaction.security_id == sec.id)
+                .distinct()
+            )
+        )
+        for r in known.values():
+            if (
+                r.form in FORM4_FORMS
+                and r.processed
+                and r.filing_date >= cutoff
+                and r.accession not in have
+            ):
+                r.processed = False
+        sec.insider_history_from = cutoff
     for r in sorted(known.values(), key=lambda r: r.filing_date):
         if r.form not in FORM4_FORMS or r.processed:
             continue

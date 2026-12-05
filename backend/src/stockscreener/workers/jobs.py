@@ -4,6 +4,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
+import polars as pl
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +34,7 @@ from stockscreener.ingestion.news import (
 )
 from stockscreener.ingestion.news_signals import compute_news_signals
 from stockscreener.ingestion.prices import ingest_prices
+from stockscreener.ingestion.sector_signals import rebuild_history, store_recent
 from stockscreener.ingestion.signals import compute_signals
 from stockscreener.ingestion.snapshots import collect_snapshots
 from stockscreener.ingestion.tracking import JobContext, save_usage, track_job
@@ -318,7 +320,20 @@ async def sec_daily(ctx: dict[str, Any]) -> dict[str, Any]:
             job.details["sec_requests"] = client.requests
     async with track_job("fundamental_signals") as job, get_sessionmaker()() as db:
         secs = await tracked_securities(db)
-        job.details["signals_written"] = await compute_fundamental_signals(db, secs, changed)
+        panels: dict[int, pl.DataFrame] = {}
+        job.details["signals_written"] = await compute_fundamental_signals(
+            db, secs, changed, collect=panels
+        )
+        job.details["value_vs_sector"] = await store_recent(
+            db, panels, secs, datetime.now(UTC).date()
+        )
+    return job.details
+
+
+async def sector_history(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Weekly: rebuild the full history of valuation vs sector peers (R3) for backtests."""
+    async with track_job("sector_history") as job, get_sessionmaker()() as db:
+        job.details.update(await rebuild_history(db))
     return job.details
 
 

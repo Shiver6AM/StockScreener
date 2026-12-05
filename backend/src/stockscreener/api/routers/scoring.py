@@ -50,7 +50,8 @@ def _profile_out(pw: service.ProfileWithVersion) -> dict[str, Any]:
         "version_id": pw.version.id,
         "note": pw.version.note,
         "saved_at": pw.version.created_at,
-        "config": pw.version.config,
+        # validated: a model saved before newer signals gets them written in at weight 0
+        "config": pw.config.model_dump(mode="json"),
     }
 
 
@@ -148,7 +149,7 @@ async def list_versions(db: DbSession, user: CurrentUser, profile_id: int) -> li
             "version": v.version,
             "note": v.note,
             "saved_at": v.created_at,
-            "config": v.config,
+            "config": ModelConfig.model_validate(v.config).model_dump(mode="json"),
         }
         for v in versions
     ]

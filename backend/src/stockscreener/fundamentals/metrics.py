@@ -141,7 +141,14 @@ def blank_for_financials(df: pl.DataFrame, sector: str | None) -> pl.DataFrame:
         return df
     cols = [
         c
-        for c in ("fcf_ttm", "fcf_yield", "debt_to_equity", "ev_ebitda", "enterprise_value")
+        for c in (
+            "fcf_ttm",
+            "fcf_yield",
+            "debt_to_equity",
+            "ev_ebitda",
+            "enterprise_value",
+            "gross_profitability",  # banks and insurers have no meaningful gross profit
+        )
         if c in df.columns
     ]
     return df.with_columns([pl.lit(None, dtype=pl.Float64).alias(c) for c in cols])
@@ -253,6 +260,10 @@ def add_derived(df: pl.DataFrame) -> pl.DataFrame:
             "operating_margin"
         ),
         _safe_div(pl.col("net_income_ttm"), _pos(pl.col("revenue_ttm"))).alias("net_margin"),
+        # Novy-Marx (2013): gross profit / total assets
+        _safe_div(pl.col("gross_profit_ttm"), _pos(pl.col("total_assets"))).alias(
+            "gross_profitability"
+        ),
         _safe_div(pl.col("net_income_ttm"), pl.when(avg_equity > 0).then(avg_equity)).alias("roe"),
         _safe_div(pl.col("debt"), _pos(pl.col("equity"))).alias("debt_to_equity"),
         (pl.col("ocf_ttm") - pl.col("capex_ttm").abs().fill_null(0)).alias("fcf_ttm"),

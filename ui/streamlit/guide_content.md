@@ -736,6 +736,20 @@ Where today's price sits between the highest and lowest prices of the last 14 da
 How much the price has changed over the last 20 trading days, in percent. A 20% rise or more
 scores +1.
 
+<!-- term: momentum_12_1 | title: 12-month momentum | group: Momentum | covers: ind:ret_12_1, signal:longmom.ret_12_1 -->
+The price change from 12 months ago to 1 month ago, in percent, leaving out the most recent month.
+Stocks that rose most over the past year have tended to keep doing better over the next months,
+one of the best-tested effects in finance (US, Canada and most other markets). The last month is
+left out because it tends to reverse (see *1-month reversal*). A 40% rise or more scores +1.
+Models saved before this signal existed have it switched off.
+
+<!-- term: reversal_1m | title: 1-month reversal | group: Momentum | covers: ind:ret_21, signal:reversal.ret_21 -->
+The price change over the last month (21 trading days), scored the *opposite* way: a 15% drop
+scores +1 and a 15% rise −1, because over a few weeks big moves have tended to partly undo
+themselves. The effect is real but weaker in large, heavily traded stocks, and trading costs eat
+part of it. It points the other way from the momentum signals, so keep it in its own group and
+let a research run tell you whether it helps. Off in models saved before it existed.
+
 <!-- term: cci | title: Commodity Channel Index (CCI) | group: Momentum | covers: ind:cci_20 -->
 How unusually far the price is from its 20-day average. Readings beyond +100 or −100 mean an
 unusually strong move up or down.
@@ -883,6 +897,19 @@ expensive = −1.
 
 [[visual:valuation_history]]
 
+<!-- term: value_vs_sector | title: Valuation vs sector peers | group: Valuation | covers: signal:fundamental.value_vs_sector -->
+How cheap the stock is compared with the other stocks in its sector on the same day, using
+earnings yield (profit ÷ price, the opposite of P/E) and sales yield (sales ÷ price). The
+cheapest in its sector scores +1, the most expensive −1. A P/E of 25 is cheap for software and
+expensive for a bank, so this compares like with like. Needs at least 5 peers with data; only
+profitable companies get an earnings-yield rank. Off in models saved before it existed.
+
+<!-- term: gross_profitability | title: Gross profit on assets | group: Fundamentals | covers: signal:fundamental.gross_profitability, metric:gross_profitability -->
+Yearly gross profit (sales minus the direct cost of what was sold) divided by everything the
+company owns. Research (Novy-Marx, 2013) found it predicts returns about as well as cheapness, and
+works best together with it. 40% or more scores +1, 15% scores 0, −10% or less −1. Not used for
+banks and insurers. Off in models saved before it existed.
+
 <!-- term: fcf_yield | title: Free-cash-flow yield | group: Valuation | covers: metric:fcf_yield, signal:fundamental.fcf_yield -->
 The business's yearly free cash flow as a percentage of the share price's total value: roughly the
 cash "return" you buy at today's price. 8% or more scores +1. Hidden for banks and insurers.
@@ -893,6 +920,13 @@ out pre-planned sales), compared with the company's total value. Two or more ins
 within 30 days is marked as a *cluster buy*.
 
 [[visual:insider_cluster]]
+
+<!-- term: insider_opportunistic | title: Insider buying, routine traders left out | group: Insiders | covers: signal:insider.opportunistic_90d -->
+The same as insider net buying, but leaving out insiders who traded in the same calendar month in
+each of the previous three years: those trades are usually routine (yearly bonuses, planned
+sales) and say little. The remaining "opportunistic" trades have been much more informative
+(Cohen, Malloy & Pomorski, 2012). Insiders with less than three years of known trades count as
+opportunistic. Off in models saved before it existed.
 
 <!-- term: earnings_surprise | title: Earnings surprise | group: Earnings | covers: event:earnings_surprise -->
 How far the company's reported profit per share landed above (*beat*) or below (*miss*) what

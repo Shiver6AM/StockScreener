@@ -24,6 +24,7 @@ from stockscreener.db.models import (
     Signal,
 )
 from stockscreener.fundamentals.facts import Fact
+from stockscreener.fundamentals.sector import panel_rows
 from stockscreener.fundamentals.signals import (
     FUND_SIGNAL_TYPES,
     cluster_buy_events,
@@ -107,9 +108,15 @@ async def daily_fundamentals(
 
 
 async def compute_and_store(
-    db: AsyncSession, sec: Security, fx: pl.DataFrame, full: bool = False
+    db: AsyncSession,
+    sec: Security,
+    fx: pl.DataFrame,
+    full: bool = False,
+    collect: dict[int, pl.DataFrame] | None = None,
 ) -> int:
     daily = await daily_fundamentals(db, sec, fx)
+    if collect is not None:  # valuations for the sector comparison (ingestion/sector_signals)
+        collect[sec.id] = panel_rows(sec.id, sec.sector, daily)
     rows: list[dict[str, object]] = []
     if not daily.is_empty():
         last = daily.get_column("date").max()
@@ -203,12 +210,17 @@ async def compute_and_store(
 
 
 async def compute_fundamental_signals(
-    db: AsyncSession, securities: list[Security], full_ids: set[int] | None = None
+    db: AsyncSession,
+    securities: list[Security],
+    full_ids: set[int] | None = None,
+    collect: dict[int, pl.DataFrame] | None = None,
 ) -> int:
     fx = await load_fx(db)
     total = 0
     for sec in securities:
-        total += await compute_and_store(db, sec, fx, full=sec.id in (full_ids or set()))
+        total += await compute_and_store(
+            db, sec, fx, full=sec.id in (full_ids or set()), collect=collect
+        )
     return total
 
 

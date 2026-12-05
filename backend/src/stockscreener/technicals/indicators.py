@@ -16,6 +16,7 @@ MA_SMA = MA_Type.SMA
 # Each entry: indicator column -> human description (shown in the API / UI). Columns keep
 # these names whatever the model's settings (e.g. `rsi_14` holds the RSI at the model's
 # length); the descriptions give the default settings.
+YEAR, SKIP_MONTH = 252, 21  # sessions
 INDICATORS: dict[str, str] = {
     "sma_20": "Simple moving average (20 days)",
     "sma_50": "Simple moving average (50 days)",
@@ -50,6 +51,8 @@ INDICATORS: dict[str, str] = {
     "low_52w": "52-week low (252 sessions, closes)",
     "range_pos_52w": "Position in 52-week range (0 = low, 1 = high)",
     "rs_63": "Return vs benchmark over 63 sessions (percentage points)",
+    "ret_12_1": "Return over the past 12 months, skipping the last month (%)",
+    "ret_21": "Return over the past month (21 sessions, %)",
 }
 
 
@@ -143,4 +146,10 @@ def compute_indicators(
         df = df.with_columns(((own_ret - bench_ret) * 100).alias("rs_63")).drop("_bench")
     else:
         df = df.with_columns(pl.lit(None, dtype=pl.Float64).alias("rs_63"))
+    # R3: 12-1 momentum (months 12 to 2 back) and last month's return (fixed windows)
+    p = pl.col(price)
+    df = df.with_columns(
+        ((p.shift(SKIP_MONTH) / p.shift(YEAR) - 1) * 100).alias("ret_12_1"),
+        ((p / p.shift(SKIP_MONTH) - 1) * 100).alias("ret_21"),
+    )
     return df.with_columns([pl.col(k).cast(pl.Float64) for k in INDICATORS])

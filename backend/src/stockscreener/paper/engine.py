@@ -21,6 +21,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from stockscreener.backtest import risk
 from stockscreener.backtest.config import StrategyConfig
 
 
@@ -103,6 +104,7 @@ class Session:
     opens_at: dict[int, datetime]  # per security: its market's open that day
     closes_at: dict[int, datetime]  # ... and its close
     rate: Callable[[str, datetime], float | None]
+    market: dict[int, str] = field(default_factory=dict)  # per security: US | TSX
 
 
 @dataclass
@@ -110,7 +112,8 @@ class SessionResult:
     fills: list[Fill] = field(default_factory=list)
     rejections: list[Rejection] = field(default_factory=list)
     still_pending: list[OrderIn] = field(default_factory=list)
-    dividends: dict[int, float] = field(default_factory=dict)  # base currency
+    dividends: dict[int, float] = field(default_factory=dict)  # base currency, after tax
+    withheld: dict[int, float] = field(default_factory=dict)  # tax kept back, base currency
     splits: dict[int, float] = field(default_factory=dict)
     equity: float = 0.0
     invested: float = 0.0
@@ -161,8 +164,15 @@ def run_session(
             r = fx(sid, s.opens_at[sid])
             if r is not None:
                 amount = h.shares * bar.dividend * r * (1 - conv_fee(sid))
-                state.cash += amount
-                res.dividends[sid] = amount
+                tax = (
+                    risk.withheld(strategy, s.market.get(sid, ""), amount)
+                    if strategy is not None
+                    else 0.0
+                )
+                state.cash += amount - tax
+                res.dividends[sid] = amount - tax
+                if tax:
+                    res.withheld[sid] = tax
 
     def sell(
         sid: int, shares: float, price: float, at: datetime, order_id: int | None, reason: str
@@ -219,8 +229,10 @@ def run_session(
         price = bar.open * (1 + slip)
         conv = 1 + conv_fee(o.security_id)
         if o.quantity is None:  # one slot of the auto strategy
-            slots = strategy.max_positions if strategy else 1
-            budget = min(prev_equity / slots, state.cash) - costs.commission
+            if strategy is not None:
+                budget = risk.budget(strategy, prev_equity, state.cash) - costs.commission
+            else:
+                budget = min(prev_equity, state.cash) - costs.commission
             qty = _shares(budget / conv / r, price, costs.fractional) if budget > 0 else 0.0
         else:
             qty = o.quantity
@@ -307,7 +319,7 @@ class ScoreToday:
 class Decision:
     security_id: int
     side: str
-    reason: str  # rating | score | max_hold | entry
+    reason: str  # rating | score | max_hold | market | entry
 
 
 def decide(
@@ -316,16 +328,22 @@ def decide(
     strategy: StrategyConfig,
     pending: list[OrderIn],
     universe: set[int],
+    market: dict[int, str] | None = None,
+    regimes: dict[str, risk.Regime] | None = None,
+    sector: dict[int, str | None] | None = None,
 ) -> list[Decision]:
-    """Exits and new buys at the close from that session's scores (filled next open)."""
+    """Exits and new buys at the close from that session's scores (filled next open).
+    `regimes` = each market's bad-market state at this close (the risk rule is off for a
+    market without one); `market` and `sector` per security."""
     out: list[Decision] = []
+    market, regimes, sector = market or {}, regimes or {}, sector or {}
     waiting = {o.security_id: o.side for o in pending}
     for sid in sorted(state.holdings):
         if sid in waiting:
             continue
         h, sc = state.holdings[sid], scores.get(sid)
         reason = None
-        if sc is not None:
+        if sc is not None and risk.may_sell_on_score(strategy, h.held_sessions):
             if sc.rating in strategy.exit_ratings:
                 reason = "rating"
             elif strategy.exit_below_score is not None and sc.composite < strategy.exit_below_score:
@@ -338,6 +356,19 @@ def decide(
             reason = "max_hold"
         if reason:
             out.append(Decision(sid, "sell", reason))
+    selling_now = {d.security_id for d in out}
+    for m, rg in sorted(regimes.items()):
+        if not rg.turned:
+            continue
+        held: dict[int, float] = {}
+        for sid in state.holdings:
+            if market.get(sid) != m or sid in waiting or sid in selling_now:
+                continue
+            sc = scores.get(sid)
+            held[sid] = sc.composite if sc is not None else -math.inf
+        for sid in risk.trim(held, strategy.market_filter_sell_pct):
+            out.append(Decision(sid, "sell", "market"))
+            selling_now.add(sid)
     # sessions_done was already advanced for today, so today is sessions_done - 1
     k = state.sessions_done - 1
     if k % strategy.rebalance_every != 0:
@@ -353,6 +384,9 @@ def decide(
     for sid, sc in scores.items():
         if sid not in universe or sid in state.holdings or sid in waiting:
             continue
+        here = regimes.get(market.get(sid, ""))
+        if here is not None and here.bad:
+            continue
         last = state.last_exit.get(sid)
         if last is not None and k - last <= strategy.reentry_cooldown_sessions:
             continue
@@ -362,5 +396,10 @@ def decide(
             and (strategy.min_entry_score is None or sc.composite >= strategy.min_entry_score)
         ):
             cands.append((-sc.composite, -sc.confidence, sid))
-    out += [Decision(sid, "buy", "entry") for _, _, sid in sorted(cands)[:slots]]
+    keep = [sid for sid in state.holdings if sid not in selling_now and waiting.get(sid) != "sell"]
+    keep += [sid for sid, v in waiting.items() if v == "buy"]
+    ranked = [sid for _, _, sid in sorted(cands)]
+    out += [
+        Decision(sid, "buy", "entry") for sid in risk.pick(ranked, slots, strategy, sector, keep)
+    ]
     return out

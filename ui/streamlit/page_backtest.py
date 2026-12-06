@@ -16,6 +16,7 @@ from charts import (
 )
 from common import call, client, fmt_num, fmt_pct, open_stock, profile_picker, rating_text
 from guide import guide_button
+from risk_ui import risk_inputs
 
 import streamlit as st
 from api_client import ApiError
@@ -313,6 +314,7 @@ def _new_run(opts: dict[str, Any]) -> None:
             help="The last part of the period is reported separately, as a check on results "
             "that only look good on the data you tuned on.",
         )
+    risk = risk_inputs("bt_rule", defaults)
     name = st.text_input("Name (optional)", key="bt_name", placeholder="e.g. Swing, tighter stop")
     if st.button("Run backtest", type="primary", disabled=not entry):
         body.update(
@@ -339,6 +341,7 @@ def _new_run(opts: dict[str, Any]) -> None:
                     "slippage_bps": slippage,
                     "fx_fee_pct": fx_fee,
                     "initial_capital": capital,
+                    **risk,
                 },
             }
         )

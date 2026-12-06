@@ -658,6 +658,11 @@ index (SPY for US stocks, XIU for Canadian ones).
   a little less when selling) and currency conversion fees. Leaving costs out makes results look
   better than they could have been. A conversion fee is charged on every buy *and* sale of a stock
   in the other currency, so with frequent trading it can swamp everything else.
+- **Risk rules (optional)**: the *bad-market rule* stops new buys while the market's index is
+  below its long-term average (and sells the weakest part of the portfolio the day that starts);
+  a cap on how big one buy can be; a limit on stocks from the same sector; a minimum holding time
+  before a rating sell (fewer trades, lower costs); and the 15% tax a TFSA loses on US dividends.
+  See *Risk rules* in the glossary.
 
 ### Good to know
 - A 5-year test of the S&P 500 takes a few minutes; it runs in the background, so you can leave
@@ -1188,6 +1193,20 @@ periods, above 1 is strong. The *Sortino ratio* is similar but only counts the d
 <!-- term: max_drawdown | title: Maximum drawdown | group: Backtesting | covers: backtest:max_drawdown, backtest:calmar -->
 The biggest drop from a high point to a later low, in percent. It's the pain you would have had to
 sit through. The *Calmar ratio* is the yearly return divided by this drop.
+
+<!-- term: risk_rules | title: Risk rules (bad-market rule, sector limit, minimum hold, dividend tax) | group: Backtesting | covers: backtest:market_filter, backtest:max_per_sector, backtest:min_hold, backtest:withholding -->
+Optional rules on top of the buy and sell ratings, the same in backtests, paper trading and
+Autopilot:
+- *Bad-market rule*: while the market's index (SPY for US stocks, XIU for Canadian ones) closes
+  below its average of the last 200 days, buy nothing new there; on the day it first dips below,
+  sell the weakest part of the holdings (half by default). A classic way to sit out long slides;
+  it costs a little in choppy markets that dip and recover.
+- *Largest buy*: no single buy above this share of the account.
+- *Most stocks per sector*: keeps the portfolio from piling into one industry.
+- *Minimum hold*: rating and score sells wait this many days (stops still work). Fewer round
+  trips, lower costs.
+- *US dividend tax*: Canada's TFSA doesn't shield US dividends from the 15% US tax; an RRSP does.
+The optimizer tries the first three and keeps one only if it clearly helps on the design years.
 
 <!-- term: win_rate | title: Win rate and profit factor | group: Backtesting | covers: backtest:win_rate, backtest:profit_factor, backtest:avg_win, backtest:avg_loss -->
 *Win rate*: the share of trades that made money. A strategy can win less than half the time and

@@ -212,6 +212,8 @@ def score(security: Security, as_of: datetime, data: PointInTimeView, config: Mo
 - Plan: `docs/AUTOPILOT.md`; ADR 0016. A champion model profile ("Autopilot", append-only versions) and challengers made by ordinary optimizer/research runs that Autopilot starts itself (one a night, never while another run is going; weekends full runs).
 - Built (A1): `autopilot/` (gates = validation checks, news/social cap, block-bootstrap luck test, paper verdict, readiness; plan = source rotation, weeknight/weekend sizes, classic recipes; explain = weights in plain words; summary = Discord texts; service = DB), `api/routers/autopilot.py`, `ui/streamlit/page_autopilot.py`. Tables `autopilot_settings`, `autopilot_candidates`, `autopilot_log`. Summaries are `alert_events` of kind `autopilot`, sent whole like the briefing.
 
+- Built (A2, ADR 0017): risk rules in `backtest/risk.py`, used by backtests, paper trading and the optimizer's risk-rule stage.
+
 ## 5. Repository layout (proposed)
 
 ```

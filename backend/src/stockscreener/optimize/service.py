@@ -148,7 +148,7 @@ async def execute(db: AsyncSession, run_id: int) -> None:
                 "Daily scores",
             )
             refs = {s.id: security_ref(s) for s in secs}
-            data = sim_data(ctx, refs, daily)
+            data = sim_data(ctx, refs, daily, {s.id: s.sector for s in secs})
             del daily
             res = await _threaded(
                 lambda cb: finish(ctx, chosen, data, workers, cb), progress, 0.6, 0.99, "Searching"

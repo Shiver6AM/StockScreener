@@ -5,7 +5,7 @@ from datetime import date
 from typing import Any
 
 from stockscreener.backtest.service import json_safe
-from stockscreener.optimize.config import Rules
+from stockscreener.optimize.config import OVERLAY_MARGIN, Rules
 from stockscreener.research.report import DISCLAIMER, MAX_SUMMARY_BYTES, size
 from stockscreener.survivorship import coverage_lines
 
@@ -18,6 +18,7 @@ def _rules_dict(r: Rules) -> dict[str, Any]:
         "max_hold_sessions": r.max_hold,
         "buy_at_or_above": r.entry,
         "sell_below": r.exit,
+        "risk_rules": r.overlays(),
     }
 
 
@@ -63,6 +64,7 @@ def build_summary(
             "entries": rs["entries"],
             "exits": rs["exits"],
             "grid_size": rs["grid_size"],
+            "risk_rules": rs.get("risk_rules"),
             "top": rs["table"][:15],
             "heatmaps": rs["heatmaps"],
         },
@@ -292,6 +294,22 @@ def build_report(res: dict[str, Any], model: str, created: date, trials_total: i
             f" | {t['max_hold']} | {t['entry']:g} | {t['exit']:g} | {_f(t['sharpe'])} | "
             f"{_f(t['plateau'])} |"
         )
+    if rs.get("risk_rules"):
+        kept = rs["chosen"].overlays()
+        lines += [
+            "",
+            "## Risk rules (design years)",
+            "",
+            "Tried on top of the chosen rules; one is kept only if it adds at least "
+            f"{OVERLAY_MARGIN:g} to the design Sharpe. Kept: "
+            + (", ".join(kept) if kept else "none")
+            + ".",
+            "",
+            "| Risk rules | Sharpe |",
+            "|---|---|",
+        ]
+        for row in rs["risk_rules"]:
+            lines.append(f"| {', '.join(row['rules'])} | {_f(row['sharpe'])} |")
     lyo = ck.get("leave_year_out") or {}
     if len(lyo) > 1:
         vals = [v for v in lyo.values() if v is not None]

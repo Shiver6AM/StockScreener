@@ -72,6 +72,9 @@ class PriceSeries:
     low: np.ndarray
     close: np.ndarray
     index: dict[date, int]
+    # dividend on each day as a share of the previous close (0 on most days): for the tax
+    # withheld on dividends (A2); the adjusted prices already include the dividend itself
+    div_yield: np.ndarray | None = None
 
     def last_index_on_or_before(self, d: date) -> int | None:
         i = bisect_right(self.dates, d)
@@ -110,7 +113,10 @@ def price_series(bars: pl.DataFrame) -> PriceSeries:
     opn = np.where(np.isfinite(opn) & (opn > 0), opn, close)
     high = np.fmax(col("high"), np.fmax(opn, close))
     low = np.fmin(col("low"), np.fmin(opn, close))
-    return PriceSeries(dates, opn, high, low, close, {d: i for i, d in enumerate(dates)})
+    prev_f = np.concatenate(([f[0]], f[:-1])) if len(f) else f
+    dy = np.where(f > 0, 1 - prev_f / f, 0.0)
+    dy = np.where(np.isfinite(dy) & (dy > 1e-9), dy, 0.0)
+    return PriceSeries(dates, opn, high, low, close, {d: i for i, d in enumerate(dates)}, dy)
 
 
 @dataclass
@@ -145,6 +151,7 @@ class Prepared:
     events: list[EventHit]
     has_fundamentals: bool
     first_news: date | None
+    sector: str | None = None
 
 
 def signal_obs(frame: pl.DataFrame, market: str, since: date, until: date) -> list[SignalObs]:
@@ -258,4 +265,5 @@ def prepare(
         events,
         has_fundamentals=bool(inp.facts),
         first_news=first_news.date() if first_news else None,
+        sector=inp.sector,
     )

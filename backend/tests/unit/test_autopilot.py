@@ -107,8 +107,9 @@ def test_next_experiment_rotates_and_respects_weeknights() -> None:
     weekend = datetime(2026, 12, 12, 13, 5, tzinfo=TORONTO)  # Saturday
     assert plan.next_experiment([], weeknight) == plan.Experiment("tweak", "quick", False)
     assert plan.next_experiment(["tweak"], weeknight).source == "fresh"
-    assert plan.next_experiment(["tweak", "fresh"], weeknight).source == "classic"  # no research
-    e = plan.next_experiment(["tweak", "fresh"], weekend)
+    assert plan.next_experiment(["tweak", "fresh"], weeknight).source == "ml"
+    assert plan.next_experiment(["fresh", "ml"], weeknight).source == "classic"  # no research
+    e = plan.next_experiment(["tweak", "fresh", "ml"], weekend)
     assert e == plan.Experiment("research", "full", True)
     assert plan.next_experiment(["classic"], weeknight).source == "tweak"
     assert plan.is_weekend(datetime(2026, 12, 11, 19, 0, tzinfo=TORONTO))  # Friday evening
@@ -166,3 +167,16 @@ def test_summary_text() -> None:
     assert "Ready for real money" not in daily and "Today:" in daily
     monthly = build(SummaryData(**{**d.__dict__, "period": "monthly"}))[1]
     assert "How the champion weighs things" in monthly
+
+
+def test_explain_a_machine_learning_model() -> None:
+    from stockscreener.autopilot import explain
+    from tests.ml_helpers import ml_config
+
+    cfg = ml_config()
+    w = explain.weights(cfg)
+    assert w["kind"] == "ml"
+    assert sum(c["share"] for c in w["categories"]) == pytest.approx(1.0, abs=0.01)
+    assert w["signals"] and w["switched_on"] == len(cfg.ml.features)  # type: ignore[union-attr]
+    text = " ".join(explain.sentences(cfg))
+    assert "machine-learning" in text and "Buy at" in text

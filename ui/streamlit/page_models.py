@@ -5,6 +5,7 @@ from typing import Any
 
 from common import DISCLAIMER, call, client, rating_text
 from guide import guide_button
+from ml_ui import ml_section
 
 import streamlit as st
 from api_client import ApiError
@@ -84,6 +85,28 @@ def models_page() -> None:
     draft: dict[str, Any] = st.session_state[dk]
     ep = _epoch(pid)
 
+    if draft.get("ml"):
+        # A3: a trained model; weights, news weights and indicator settings don't apply (the
+        # trees learned from the readings as they are), only the ratings and rules do
+        ml_tabs = st.tabs(["🌳 Machine-learning model", "🎚️ Ratings & rules", "🕘 Versions"])
+        with ml_tabs[0]:
+            ml_section(draft["ml"])
+            st.caption(
+                "Its weights aren't used and can't be edited. To change what it learned, "
+                'retrain it on the Optimizer page (tick "Machine-learning model").'
+            )
+        with ml_tabs[1]:
+            _rules_tab(draft, pid, ep)
+        with ml_tabs[2]:
+            _versions_tab(model)
+    else:
+        _weight_tabs(draft, catalog, pid, ep, model)
+    _save_section(model, draft, catalog, pid, ep)
+
+
+def _weight_tabs(
+    draft: dict[str, Any], catalog: dict[str, Any], pid: int, ep: int, model: dict[str, Any]
+) -> None:
     tabs = st.tabs(
         ["⚖️ Weights", "📰 News sources", "🎚️ Ratings & rules", "📈 Indicators", "🕘 Versions"]
     )
@@ -98,6 +121,10 @@ def models_page() -> None:
     with tabs[4]:
         _versions_tab(model)
 
+
+def _save_section(
+    model: dict[str, Any], draft: dict[str, Any], catalog: dict[str, Any], pid: int, ep: int
+) -> None:
     changed = _filled(model["config"], catalog) != draft
     st.divider()
     _preview(draft, pid, changed)

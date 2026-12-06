@@ -6,8 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from stockscreener.scoring.catalog import CATEGORIES, GROUPS
-from stockscreener.scoring.config import CategoryConfig, GroupConfig, ModelConfig
+from stockscreener.scoring.config import ModelConfig
+from stockscreener.scoring.config import all_on as all_on  # moved there; still imported from here
 
 Universe = Literal["sp500", "tsx60", "tsxcomp", "both"]
 HORIZONS: tuple[int, ...] = (5, 10, 21, 63, 126, 252)
@@ -43,20 +43,6 @@ class ResearchSpec(BaseModel):
 
     def main_horizon(self, config: ModelConfig) -> int:
         return self.horizon or MAIN_HORIZON[config.horizon]
-
-
-def all_on(config: ModelConfig) -> ModelConfig:
-    """The model with every category, group and signal switched on at weight 1, keeping its
-    half-lives and freshness, so score() reports a reading for every signal that has data."""
-    cats: dict[str, CategoryConfig] = {}
-    for cat in CATEGORIES:
-        groups = {
-            g.key: GroupConfig(weight=1.0, half_life_days=config.group(cat, g.key).half_life_days)
-            for g in GROUPS
-            if g.category == cat
-        }
-        cats[cat] = CategoryConfig(weight=1.0, groups=groups)
-    return config.model_copy(update={"categories": cats})
 
 
 class Splits:

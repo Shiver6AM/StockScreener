@@ -127,7 +127,7 @@
 - [x] A2: risk overlays (bad-market cash rule, per-stock/sector caps, cost-aware trades as a
   minimum hold, TFSA dividend withholding) in backtests, paper and the optimizer, ADR 0017
   — 2026-12-05
-- [ ] A3: ML challengers (gradient-boosted ranker as a model kind, nightly scores, explanations)
+- [x] A3: ML challengers (gradient-boosted trees as a model kind, nightly scores, explanations; ADR 0018)
 - [ ] A4: smaller companies (S&P 600, Canadian small caps) with a survivorship discount
 - [ ] A5: real-money readiness and a "trades to place" list for manual TFSA trading
 

@@ -15,6 +15,7 @@ from stockscreener.backtest.history import PriceSeries, ScoreSeries, SecurityInp
 from stockscreener.backtest.service import Membership
 from stockscreener.backtest.simulate import FxTable, SimSecurity, simulate
 from stockscreener.optimize import deep as deep_search
+from stockscreener.optimize import ml as ml_train
 from stockscreener.optimize.config import OptimizerSpec, Rules
 from stockscreener.optimize.fast import Layout, Readings, config_of, layout
 from stockscreener.optimize.panel import CHECK_COL, Shared, daily_series, sample_rows
@@ -32,7 +33,7 @@ from stockscreener.optimize.search import (
     windows,
 )
 from stockscreener.optimize.weights import Candidate, candidates, comp_col, judge
-from stockscreener.research.config import Splits
+from stockscreener.research.config import ResearchError, Splits
 from stockscreener.research.dataset import fwd_col, sample_days
 from stockscreener.scoring.config import ModelConfig
 from stockscreener.scoring.pit import FxObs, SecurityRef
@@ -54,6 +55,7 @@ class Context:
     fx_obs: list[FxObs]
     cands: list[Candidate] = field(default_factory=list)
     deep: dict[str, Any] | None = None  # the deep search's results (R10a), when asked for
+    ml: dict[str, Any] | None = None  # the machine-learning model's training (A3)
 
     @property
     def horizon(self) -> str:
@@ -71,7 +73,17 @@ class Context:
         return Splits(self.start, self.end, self.spec.research_spec(), self.h)
 
     def pass1(self) -> Shared:
-        self.cands = candidates(self.current, self.suggested)
+        if self.spec.ml:
+            # the model is trained after this pass; it is compared with the current model
+            self.cands = [Candidate("current", "Current model", self.current, "base")]
+        elif self.current.ml is not None:
+            raise ResearchError(
+                "This is a machine-learning model: its weights aren't used, so there's "
+                'nothing to search. Tick "Machine-learning model" to retrain it, or pick a '
+                "weighted model."
+            )
+        else:
+            self.cands = candidates(self.current, self.suggested)
         days = {
             m: sample_days(m, self.start, self.end, self.spec.sample_step) for m in self.markets
         }
@@ -87,6 +99,7 @@ class Context:
             self.current,
             self.layout() if self.spec.deep else None,
             for_history(self.current) if self.spec.deep else None,
+            features=self.spec.ml,
         )
 
 
@@ -142,13 +155,37 @@ def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None)
     return rows.with_columns(pl.Series(comp_col("deep"), readings.composite(point, w)))
 
 
+def run_ml(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None) -> pl.DataFrame:
+    """Trains the model on the design years and adds it as the candidate "ml"."""
+    if progress:
+        progress(0.0, "Training the machine-learning model")
+    try:
+        model = ml_train.train(rows, ctx.splits, fwd_col(ctx.h), ctx.h)
+    except ml_train.TrainingError as exc:
+        raise ResearchError(str(exc)) from exc
+    cfg = ml_train.ml_config(ctx.current, model)
+    ctx.cands.append(Candidate("ml", "Machine-learning model", cfg, "base"))
+    ctx.ml = ml_train.describe(model)
+    return rows.with_columns(ml_train.composites(rows, model).alias(comp_col("ml")))
+
+
 def after_pass1(
     ctx: Context, frames: list[pl.DataFrame], progress: Progress | None = None
 ) -> Chosen:
     rows = pl.concat(frames, how="diagonal_relaxed")
     if ctx.spec.deep:
         rows = run_deep(ctx, rows, progress)
+    if ctx.spec.ml:
+        rows = run_ml(ctx, rows, progress)
     w = judge(rows, ctx.cands, ctx.splits, fwd_col(ctx.h), ctx.h, ctx.spec.sample_step)
+    if ctx.spec.ml:
+        # the run tests the trained model, whatever its design-year IC (which is in-sample:
+        # it learned from those years); the validation years judge it
+        w["chosen"] = "ml"
+        w["why"] = (
+            "this run tests a machine-learning model; its design-year IC is in-sample (it "
+            "was trained on those years), so only the validation years judge it"
+        )
     cfg = next(c.config for c in ctx.cands if c.key == w["chosen"])
     entries, exits = cutoff_levels(rows, w["chosen"], ctx.splits, cfg)
     return Chosen(w, cfg, entries, exits)
@@ -276,6 +313,7 @@ def finish(
         "windows": win,
         "trials": len(ctx.cands) + len(rs["outcomes"]) + deep_trials(ctx),
         "deep": ctx.deep,
+        "ml": ctx.ml,
     }
 
 

@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from stockscreener.scoring.config import long_term_default, swing_default
 from stockscreener.scoring.engine import score
 from stockscreener.scoring.pit import EarningsObs, FxObs, PitData, SignalObs
+from tests.ml_helpers import ml_config
 from tests.scoring_helpers import SEC, bars, close_of, days, event, full_data, news
 
 END = date(2026, 11, 20)
@@ -63,7 +64,7 @@ def _with_future(data: PitData, seed: int) -> PitData:
 
 def test_future_data_never_changes_a_score() -> None:
     base = _base()
-    for cfg in (swing_default(), long_term_default()):
+    for cfg in (swing_default(), long_term_default(), ml_config()):  # (A3: a tree model too)
         expected = score(SEC, AS_OF, base.view(AS_OF), cfg).to_dict()
         for seed in range(5):
             fut = _with_future(base, seed)

@@ -173,7 +173,7 @@ async def create_run(db: DbSession, user: CurrentUser, body: dict[str, Any]) -> 
         raise _bad(
             ValueError(
                 "This is a machine-learning model: its weights aren't used, so there's nothing "
-                "to search. Tick \"Machine-learning model\" to retrain it."
+                'to search. Tick "Machine-learning model" to retrain it.'
             )
         )
     size = f"trial ({spec.max_stocks} stocks)" if spec.max_stocks else spec.size

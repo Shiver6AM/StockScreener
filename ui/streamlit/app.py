@@ -5,6 +5,7 @@ import contextlib
 from common import DISCLAIMER, call, client
 from guide import glossary_page
 from page_alerts import alerts_page
+from page_autopilot import autopilot_page
 from page_backtest import backtest_page
 from page_models import models_page
 from page_news import news_page, sources_page
@@ -183,6 +184,7 @@ else:
         "social": st.Page(social_page, title="Social", icon="💬", url_path="social"),
         "alerts": st.Page(alerts_page, title="Alerts", icon="🔔", url_path="alerts"),
         "paper": st.Page(paper_page, title="Paper trading", icon="💼", url_path="paper"),
+        "autopilot": st.Page(autopilot_page, title="Autopilot", icon="🤖", url_path="autopilot"),
         "glossary": st.Page(glossary_page, title="Glossary", icon="📖", url_path="glossary"),
         "status": st.Page(status_page, title="System status", icon="🩺", url_path="status"),
     }

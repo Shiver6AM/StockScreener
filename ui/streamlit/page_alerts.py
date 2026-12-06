@@ -23,6 +23,7 @@ ICONS = {
     "pump_warning": "⚠️",
     "earnings_soon": "📅",
     "briefing": "☀️",
+    "autopilot": "🤖",
 }
 STARTER_RULES = ["rating_change", "pattern", "insider_buying", "news_event", "pump_warning"]
 TIMEZONES = [
@@ -240,8 +241,8 @@ def _history_tab() -> None:
         when = _when(e["sent_at"] or e["created_at"])
         status = STATUS.get(e["status"], e["status"])
         err = f" · {e['error']}" if e.get("error") and e["status"] != "sent" else ""
-        if e["kind"] == "briefing":
-            with st.expander(f"☀️ {e['title']} · {status} · {when}"):
+        if e["kind"] in ("briefing", "autopilot"):
+            with st.expander(f"{ICONS.get(e['kind'], '•')} {e['title']} · {status} · {when}"):
                 st.markdown(e["body"] or "")
             continue
         body = f"  \n{e['body']}" if e.get("body") else ""

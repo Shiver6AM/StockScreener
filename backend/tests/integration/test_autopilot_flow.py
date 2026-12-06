@@ -1,0 +1,211 @@
+"""Autopilot end to end against a real database: switching it on creates the champion and
+its paper account; a tick starts an experiment; a finished optimizer run goes through the
+backtest gate into paper trading; a paper record that beats the champion and the index is
+promoted as a new champion version; a failing run is rejected; summaries are queued."""
+
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+import httpx
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from stockscreener import auth
+from stockscreener.autopilot import service
+from stockscreener.autopilot.service import SettingsIn
+from stockscreener.db.models import (
+    AlertEvent,
+    AutopilotCandidate,
+    AutopilotLog,
+    ModelProfile,
+    ModelVersion,
+    OptimizerRun,
+    PaperAccount,
+    PaperEquity,
+    PaperOrder,
+    PriceBar,
+    Security,
+)
+from stockscreener.scoring.config import swing_default
+from stockscreener.scoring.pit import TORONTO
+from stockscreener.scoring.service import ensure_default_profiles
+
+TUE = datetime(2026, 12, 8, 23, 40, tzinfo=TORONTO)
+
+
+class Queue:
+    def __init__(self) -> None:
+        self.jobs: list[tuple[Any, ...]] = []
+
+    async def __call__(self, job: str, *args: object) -> bool:
+        self.jobs.append((job, *args))
+        return True
+
+
+def _passing_summary() -> dict[str, Any]:
+    return {
+        "acceptance": [{"check": f"check {i}", "passed": True, "value": 1.0} for i in range(8)],
+        "checks": {"validation": {"max_drawdown": -15.0, "excess_cagr": 2.5, "sharpe": 1.0}},
+        "spec": {"max_stocks": None},
+        "trials_total": 500,
+    }
+
+
+def _suggested() -> dict[str, Any]:
+    cfg = swing_default()
+    cfg.categories["technical"].weight = 0.8  # differs from the champion
+    return cfg.model_dump(mode="json")
+
+
+async def _finish(db: AsyncSession, run_id: int, summary: dict[str, Any]) -> None:
+    run = await db.get(OptimizerRun, run_id)
+    assert run is not None
+    run.status = "done"
+    run.summary = summary
+    run.suggested_config = _suggested()
+    run.strategy = {"max_positions": 8, "rebalance_every": 5, "stop_loss_pct": 12.0}
+    await db.commit()
+
+
+async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> None:
+    u = await auth.create_user(db, email="ap@example.com", display_name="ap", password="x" * 12)
+    uid = u.id
+    await ensure_default_profiles(db, uid)
+    spy = Security(symbol="SPY", market="US", currency="USD", country="US", name="SPY")
+    db.add(spy)
+    await db.commit()
+    spy_id = spy.id
+
+    st = await service.update_settings(
+        db, uid, SettingsIn(enabled=True, base_currency="USD", starting_cash=50_000), TUE
+    )
+    champ_profile, champ_acct = st.champion_profile_id, st.champion_account_id
+    assert champ_profile and champ_acct
+    prof = await db.get(ModelProfile, champ_profile)
+    assert prof is not None and prof.name == "Autopilot"
+    acct = await db.get(PaperAccount, champ_acct)
+    assert acct is not None and acct.mode == "auto" and acct.universe == "sp500"
+    v1 = await db.scalar(select(ModelVersion).where(ModelVersion.profile_id == champ_profile))
+    assert v1 is not None
+    # the starting model (Swing: news .30 + social .10) has its untested weight capped
+    assert v1.config["categories"]["news"]["weight"] < 0.30  # type: ignore[index]
+
+    # first night: a quick deep "tweak" run starts; a daily summary is queued
+    q = Queue()
+    res = await service.tick(db, uid, TUE, q)
+    assert res["started"] is not None and q.jobs[0][0] == "optimizer_job"
+    run = await db.get(OptimizerRun, q.jobs[0][1])
+    assert run is not None
+    assert run.spec["deep"] is True and run.spec["size"] == "quick"
+    assert run.spec["validation_end"] == 2023  # the holdout years are never used
+    assert res["summaries"] == ["autopilot:daily:2026-12-08"]
+    # again the same night: busy, nothing new, no duplicate summary
+    res2 = await service.tick(db, uid, TUE + timedelta(minutes=5), q)
+    assert res2["started"] is None and res2["summaries"] == [] and len(q.jobs) == 1
+
+    # the run passes every check: validated, then straight into a free paper slot
+    await _finish(db, run.id, _passing_summary())
+    wed = TUE + timedelta(days=1)
+    res3 = await service.tick(db, uid, wed, q)
+    assert res3["moved"] == {"validated": 1, "paper_started": 1}
+    c1 = await db.scalar(select(AutopilotCandidate).where(AutopilotCandidate.source == "tweak"))
+    assert c1 is not None and c1.status == "paper" and c1.score == 2.5
+    assert c1.paper_account_id and c1.profile_id
+    c1_id, c1_acct = c1.id, c1.paper_account_id
+    ch_acct = await db.get(PaperAccount, c1_acct)
+    assert ch_acct is not None and ch_acct.strategy is not None
+    assert ch_acct.strategy["max_positions"] == 8 and ch_acct.strategy["initial_capital"] == 50_000
+    # and the next source ("fresh", every indicator on) started
+    fresh = await db.scalar(select(AutopilotCandidate).where(AutopilotCandidate.source == "fresh"))
+    assert fresh is not None and fresh.status == "optimizing"
+    fresh_run = await db.get(OptimizerRun, fresh.optimizer_run_id)
+    assert fresh_run is not None
+    groups = fresh_run.model_config_snapshot["categories"]["technical"]["groups"]  # type: ignore[index]
+    assert all(g["weight"] == 1.0 for g in groups.values())
+
+    # the fresh run fails its checks: rejected with the reasons
+    bad = _passing_summary()
+    bad["acceptance"][5]["passed"] = False
+    await _finish(db, fresh_run.id, bad)
+
+    # 70 sessions of paper: the challenger beats the champion and the index
+    d0 = date(2026, 9, 1)
+    days = [d0 + timedelta(days=i) for i in range(120) if (d0 + timedelta(days=i)).weekday() < 5][
+        :70
+    ]
+    ch, ck, ix = 50_000.0, 50_000.0, 600.0
+    for i, d in enumerate(days):
+        wiggle = 0.004 if i % 2 else -0.004
+        db.add(PaperEquity(account_id=c1_acct, date=d, equity=ch, cash=0, invested=ch))
+        db.add(PaperEquity(account_id=champ_acct, date=d, equity=ck, cash=0, invested=ck))
+        db.add(
+            PriceBar(
+                security_id=spy_id, date=d, open=ix, high=ix, low=ix, close=ix, volume=1, source="t"
+            )
+        )
+        ch *= 1.003 + wiggle
+        ck *= 1.0003 + wiggle
+        ix *= 1.0002 + wiggle
+    for _ in range(6):
+        db.add(
+            PaperOrder(
+                account_id=c1_acct,
+                security_id=spy_id,
+                side="sell",
+                status="filled",
+                source="auto",
+                created_at=datetime(2026, 10, 1, tzinfo=UTC),
+                realized=10.0,
+            )
+        )
+    await db.commit()
+
+    thu = wed + timedelta(days=1)
+    res4 = await service.tick(db, uid, thu, q)
+    assert res4["moved"].get("rejected") == 1 and res4["moved"].get("promoted") == 1
+    db.expire_all()
+    c1 = await db.get(AutopilotCandidate, c1_id)
+    assert c1 is not None and c1.status == "promoted"
+    assert c1.paper is not None and c1.paper["prob_vs_champion"] >= 0.9
+    fresh = await db.scalar(select(AutopilotCandidate).where(AutopilotCandidate.source == "fresh"))
+    assert fresh is not None and fresh.status == "rejected" and "check 5" in (fresh.reason or "")
+    # the champion profile got a new version (the old one stays); its account takes the rules
+    versions = (
+        await db.scalars(
+            select(ModelVersion.version)
+            .where(ModelVersion.profile_id == champ_profile)
+            .order_by(ModelVersion.version)
+        )
+    ).all()
+    assert list(versions) == [1, 2]
+    acct = await db.get(PaperAccount, champ_acct)
+    assert acct is not None and acct.strategy is not None and acct.strategy["max_positions"] == 8
+    ch_acct = await db.get(PaperAccount, c1_acct)
+    assert ch_acct is not None and ch_acct.paused
+    kinds = set(
+        (await db.scalars(select(AutopilotLog.kind).where(AutopilotLog.user_id == uid))).all()
+    )
+    assert {"start", "champion", "launch", "validated", "paper", "promote", "rejected"} <= kinds
+    n = await db.scalar(
+        select(func.count()).select_from(AlertEvent).where(AlertEvent.kind == "autopilot")
+    )
+    assert n == 3  # one daily summary per night
+
+    # the API shows the champion, why it is trusted, and the leaderboard
+    t = (
+        await client.post("/auth/login", json={"email": "ap@example.com", "password": "x" * 12})
+    ).json()["token"]
+    h = {"Authorization": f"Bearer {t}"}
+    r = await client.get("/autopilot", headers=h)
+    assert r.status_code == 200
+    body = r.json()
+    assert body["champion"]["version"] == 2
+    assert body["champion"]["promoted_from"]["id"] == c1_id
+    assert body["champion"]["sentences"][0].startswith("Score made of")
+    assert len(body["champion"]["readiness"]) == 4
+    assert {c["status"] for c in body["candidates"]} >= {"promoted", "rejected"}
+    assert body["disclaimer"].startswith("Personal research tool")
+    r = await client.put(
+        "/autopilot/settings", headers=h, json={"enabled": True, "start_profile_id": 99999}
+    )
+    assert r.status_code == 404

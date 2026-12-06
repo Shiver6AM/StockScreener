@@ -958,3 +958,88 @@ class JournalEntry(Base):
     tags: Mapped[list[str] | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class AutopilotSettings(Base):
+    """One row per user (ADR 0016): the on/off switch, what the champion trades, and the
+    champion's model profile and paper account."""
+
+    __tablename__ = "autopilot_settings"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    enabled: Mapped[bool] = mapped_column(Boolean, server_default="false")
+    universe: Mapped[str] = mapped_column(String(16), server_default="sp500")
+    base_currency: Mapped[str] = mapped_column(String(3), server_default="CAD")
+    starting_cash: Mapped[float] = mapped_column(Float, server_default="50000")
+    commission: Mapped[float] = mapped_column(Float, server_default="0")
+    slippage_bps: Mapped[float] = mapped_column(Float, server_default="10")
+    fx_fee_pct: Mapped[float] = mapped_column(Float, server_default="1.5")
+    max_paper: Mapped[int] = mapped_column(Integer, server_default="3")
+    start_profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="SET NULL")
+    )
+    champion_profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="SET NULL")
+    )
+    champion_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("paper_accounts.id", ondelete="SET NULL")
+    )
+    champion_candidate_id: Mapped[int | None] = mapped_column(Integer)  # the last promoted
+    enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_tick_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(String(300))
+
+
+class AutopilotCandidate(Base):
+    """A challenger: where it came from, the runs that made it, its settings, every gate's
+    result, and the profile and paper account it trades in. Status: researching ->
+    optimizing -> validated -> paper -> promoted, or rejected | retired."""
+
+    __tablename__ = "autopilot_candidates"
+    __table_args__ = (Index("ix_autopilot_candidates_user_id_status", "user_id", "status"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    source: Mapped[str] = mapped_column(String(16))  # tweak | fresh | research | classic
+    label: Mapped[str] = mapped_column(String(120))
+    status: Mapped[str] = mapped_column(String(12))
+    research_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("research_runs.id", ondelete="SET NULL")
+    )
+    optimizer_run_id: Mapped[int | None] = mapped_column(
+        ForeignKey("optimizer_runs.id", ondelete="SET NULL")
+    )
+    config: Mapped[dict[str, object] | None] = mapped_column(JSONB)  # ModelConfig
+    strategy: Mapped[dict[str, object] | None] = mapped_column(JSONB)  # StrategyConfig
+    gates: Mapped[list[dict[str, object]] | None] = mapped_column(JSONB)
+    validation: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    score: Mapped[float | None] = mapped_column(Float)  # validation excess vs the index
+    paper: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    profile_id: Mapped[int | None] = mapped_column(
+        ForeignKey("model_profiles.id", ondelete="SET NULL")
+    )
+    paper_account_id: Mapped[int | None] = mapped_column(
+        ForeignKey("paper_accounts.id", ondelete="SET NULL")
+    )
+    reason: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AutopilotLog(Base):
+    """Every Autopilot decision, in plain words."""
+
+    __tablename__ = "autopilot_log"
+    __table_args__ = (Index("ix_autopilot_log_user_id_at", "user_id", "at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    kind: Mapped[str] = mapped_column(String(16))  # start | launch | reject | paper | promote ...
+    candidate_id: Mapped[int | None] = mapped_column(
+        ForeignKey("autopilot_candidates.id", ondelete="SET NULL")
+    )
+    message: Mapped[str] = mapped_column(Text)

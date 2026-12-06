@@ -129,6 +129,7 @@ The full table list is in `SPEC.md` Section 6. Additions: `securities.exchange`,
 | `compute_fundamentals` | After `ingest_filings` | Metrics → `signals` |
 | `score_universe` | After technicals | For each active model profile × security → `scores` |
 | `paper_trading` | After scoring (cron fallback 23:05 weekdays) | Paper account fills, stops, model decisions → `paper_*` |
+| `autopilot_tick` | After `paper_trading` (cron 23:40 daily, 13:05 Saturdays) | Autopilot: challengers through the gates, next experiment, summaries → `autopilot_*`, `alert_events` |
 | `evaluate_alerts` | After scoring, and after news analysis for event alerts | → Discord |
 | `update_credibility` | Weekly | Source and author track-record scores |
 | `backup` | Nightly | `pg_dump` → Oracle Object Storage. Keep 14 daily + 8 weekly. |
@@ -197,7 +198,7 @@ def score(security: Security, as_of: datetime, data: PointInTimeView, config: Mo
 
 - `CsvImportBroker`: parses TD Direct Investing and Wealthsimple holdings and activity exports. Formats are mapped per broker and can be updated as the export formats change.
 - `PaperBroker`: built-in simulator used for forward-testing and paper trading.
-- Built (ADR 0015): `paper/` (engine = one session at a time with the Backtest Lab's fill/stop/slot rules, service = accounts, orders, the session runner, portfolio view, performance, journal), `api/routers/paper.py`, `ui/streamlit/page_paper.py`. Tables `paper_accounts`, `paper_positions`, `paper_orders`, `paper_equity`, `journal_entries`. Job `paper_trading` after `score_universe_job` (then `evaluate_alerts`) plus cron fallbacks. CSV import skipped by the owner's choice: the real portfolio stays out of the app.
+- Built (ADR 0015): `paper/` (engine = one session at a time with the Backtest Lab's fill/stop/slot rules, service = accounts, orders, the session runner, portfolio view, performance, journal), `api/routers/paper.py`, `ui/streamlit/page_paper.py`. Tables `paper_accounts`, `paper_positions`, `paper_orders`, `paper_equity`, `journal_entries`. Job `paper_trading` after `score_universe_job` (then `autopilot_tick`, then `evaluate_alerts`) plus cron fallbacks. CSV import skipped by the owner's choice: the real portfolio stays out of the app.
 - `IBKRBroker` (late phase): uses the IBKR API with a paper account first. Hard limits: max order size, max daily loss, max positions, an allowed-symbols list, a **global kill switch**, and an audit log of every decision and order. Live trading needs an explicit per-user opt-in.
 
 ### 4.10 Alerts
@@ -205,6 +206,11 @@ def score(security: Security, as_of: datetime, data: PointInTimeView, config: Mo
 - Rules: score crosses a threshold, rating changes, a pattern triggers, insider buying, a high-impact news event, a holding gets a sell signal.
 - Delivered through `DiscordWebhookChannel`, with one webhook per user. Alerts are deduplicated, rate-limited, and support quiet hours.
 - Built (ADR 0014): `alerts/` (rules = kinds + evaluation, delivery = quiet hours/limit/expiry/messages, briefing = template, channels = `AlertChannel` + `DiscordWebhookChannel`, service = DB). Tables `alert_settings`, `alert_rules`, `alert_events` (unique `(user_id, key)`: one alert per fact). Job `evaluate_alerts` every 15 minutes and after `score_universe_job`; the daily briefing is queued at each user's local hour. Rules read only facts public at `now` and at most 4 days old.
+
+### 4.11 Autopilot
+
+- Plan: `docs/AUTOPILOT.md`; ADR 0016. A champion model profile ("Autopilot", append-only versions) and challengers made by ordinary optimizer/research runs that Autopilot starts itself (one a night, never while another run is going; weekends full runs).
+- Built (A1): `autopilot/` (gates = validation checks, news/social cap, block-bootstrap luck test, paper verdict, readiness; plan = source rotation, weeknight/weekend sizes, classic recipes; explain = weights in plain words; summary = Discord texts; service = DB), `api/routers/autopilot.py`, `ui/streamlit/page_autopilot.py`. Tables `autopilot_settings`, `autopilot_candidates`, `autopilot_log`. Summaries are `alert_events` of kind `autopilot`, sent whole like the briefing.
 
 ## 5. Repository layout (proposed)
 

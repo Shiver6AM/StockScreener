@@ -14,6 +14,8 @@ MAX_PER_DELIVERY = 25  # alerts in one delivery; the rest wait for the next run
 MAX_ATTEMPTS = 5  # failed sends before an alert is given up
 MAX_AGE = timedelta(hours=24)  # older alerts expire instead of arriving late
 BRIEFING_MAX_AGE = timedelta(hours=12)
+# sent as their own text, like a letter: the daily briefing and Autopilot's summaries
+WHOLE_TEXT = frozenset({"briefing", "autopilot"})
 
 
 def zone(name: str) -> ZoneInfo:
@@ -81,7 +83,7 @@ def plan_delivery(
     plan = DeliveryPlan()
     live: list[PendingAlert] = []
     for a in sorted(pending, key=lambda a: a.created_at):
-        max_age = BRIEFING_MAX_AGE if a.kind == "briefing" else MAX_AGE
+        max_age = BRIEFING_MAX_AGE if a.kind in WHOLE_TEXT else MAX_AGE
         if now - a.created_at > max_age or a.attempts >= MAX_ATTEMPTS:
             plan.expire.append(a)
         else:
@@ -128,10 +130,11 @@ def chunk(blocks: Sequence[str], limit: int = MESSAGE_LIMIT, footer: str = DISCL
 
 
 def compose(alerts: Sequence[PendingAlert]) -> list[str]:
-    """Discord messages for a batch of alerts. A briefing is sent as its own text."""
+    """Discord messages for a batch of alerts. A briefing or Autopilot summary is sent as its
+    own text."""
     blocks: list[str] = []
     for a in alerts:
-        if a.kind == "briefing":
+        if a.kind in WHOLE_TEXT:
             blocks.extend((a.body or a.title).split("\n\n"))
         else:
             blocks.append(_line(a))

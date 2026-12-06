@@ -78,7 +78,8 @@ async def clean_tables() -> AsyncIterator[None]:
                 "news_item_links, model_profiles, model_versions, scores, backtest_runs, "
                 "social_sources, social_authors, social_posts, social_post_links, "
                 "social_credibility, alert_settings, alert_rules, alert_events, paper_accounts, "
-                "paper_positions, paper_orders, paper_equity, journal_entries "
+                "paper_positions, paper_orders, paper_equity, journal_entries, autopilot_log, "
+                "autopilot_candidates, autopilot_settings "
                 "RESTART IDENTITY CASCADE"
             )
         )

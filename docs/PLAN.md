@@ -119,6 +119,17 @@
   Paper trading page, `paper_trading` job after scoring, ADR 0015 — 2026-12-05
 - [x] Trade journal (own notes + automatic "why the model traded" entries) — 2026-12-05
 
+## Autopilot (self-improving champion/challenger) *(approved 2026-12-05; see docs/AUTOPILOT.md, ADR 0016)*
+
+- [x] A1: orchestrator (`autopilot_tick`), candidates + gates + challenger paper accounts,
+  promotion with the luck test, news/social cap, Discord daily/weekly/monthly, Autopilot page
+  — 2026-12-05
+- [ ] A2: risk overlays (bad-market cash rule, per-stock/sector caps, cost-aware trades,
+  TFSA dividend withholding) in backtests, paper and the optimizer grid
+- [ ] A3: ML challengers (gradient-boosted ranker as a model kind, nightly scores, explanations)
+- [ ] A4: smaller companies (S&P 600, Canadian small caps) with a survivorship discount
+- [ ] A5: real-money readiness and a "trades to place" list for manual TFSA trading
+
 ## Phase 8: Advanced (prioritize later)
 
 - [ ] IBKR Canada adapter (paper account first) with risk limits, kill switch, audit log, explicit opt-in

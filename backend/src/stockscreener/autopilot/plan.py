@@ -11,12 +11,13 @@ from stockscreener.scoring.config import CategoryConfig, GroupConfig, Horizon, M
 
 # tweak: deep search from the champion; fresh: from every indicator at weight 1, so the
 # search can't narrow itself; research: a research run's suggestion, then the optimizer;
-# classic: well-known recipes as starting points
-SOURCES = ("tweak", "fresh", "research", "classic")
+# classic: well-known recipes as starting points; ml: a machine-learning model (A3)
+SOURCES = ("tweak", "fresh", "ml", "research", "classic")
 WEEKEND_ONLY = frozenset({"research"})
 SOURCE_LABELS = {
     "tweak": "Fine-tune the champion",
     "fresh": "Fresh search over every indicator",
+    "ml": "Machine-learning model (decision trees)",
     "research": "Research run, then optimize its suggestion",
     "classic": "Classic recipe as a starting point",
 }

@@ -51,6 +51,7 @@ These goals come from the owner's answers on 2026-12-05.
 |---|---|---|
 | `tweak` | Optimizer deep search starting from the champion | Small, safe improvements |
 | `fresh` | Optimizer deep search starting from every indicator at weight 1 (`all_on`) | Stops the search narrowing to whatever won last time. Signals dropped earlier get another chance. |
+| `ml` | Optimizer run that trains gradient-boosted trees on the design years instead of searching weights (A3) | Finds combinations of signals a weighted sum can't |
 | `research` | Research run (including gradient-boosted trees), then an optimizer run that starts from the research suggestion | Lets the data suggest the starting point |
 | `classic` | Well-known recipes (momentum, quality + value, trend-following) as a starting point for the optimizer | Long-tested ideas from finance research |
 
@@ -161,7 +162,7 @@ The Autopilot page shows:
 |---|---|---|
 | **A1** | Orchestrator, champion/challenger table, gates, challenger paper accounts, promotion with the luck test, news/social cap, Discord summaries, Autopilot page | built 2026-12-05 |
 | **A2** | Risk overlays in backtests, paper and the optimizer grid: bad-market cash rule (index below its 200-day average → no new buys and half the stocks sold), per-stock and per-sector caps, cost-aware trades, TFSA costs (15% withholding on US dividends). Needs look-ahead tests. | built 2026-12-05 (ADR 0017; cost-aware trading = a minimum hold before score sells) |
-| **A3** | ML challengers: a gradient-boosted ranker as its own model kind, scored nightly, backtested from its score series, with feature-importance explanations | planned |
+| **A3** | ML challengers: a gradient-boosted ranker as its own model kind, scored nightly, backtested from its score series, with feature-importance explanations | built 2026-12-06 (ADR 0018) |
 | **A4** | Smaller companies: S&P 600 (Wikipedia), then a Canadian small-cap list from a source whose terms allow it, with a survivorship discount where past members are missing | planned |
 | **A5** | Real-money readiness and a "trades to place" list for manual TFSA trading | planned |
 

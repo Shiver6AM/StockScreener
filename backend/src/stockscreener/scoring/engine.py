@@ -20,9 +20,10 @@ from stockscreener.scoring.catalog import (
     GROUP_BY_KEY,
     GROUPS,
     SignalEntry,
+    catalog_by_type,
     signals_in_group,
 )
-from stockscreener.scoring.config import DEFAULT_HALF_LIFE, ModelConfig
+from stockscreener.scoring.config import DEFAULT_HALF_LIFE, ModelConfig, all_on
 from stockscreener.scoring.pit import TORONTO, NewsRecord, PointInTimeView, SecurityRef
 
 NEWS_LOOKBACK_DAYS = 33  # 30 days of "normal" coverage + the 3-day window, for news.buzz
@@ -231,6 +232,8 @@ def score(
 ) -> ScoreResult:
     if view.as_of != as_of or view.security.id != security.id:
         raise ValueError("view does not match security/as_of")
+    if config.ml is not None:
+        return _score_ml(security, as_of, view, config)
 
     news_values, news_items = _news_signals(view, config)
     base: dict[str, bool] = {
@@ -329,6 +332,99 @@ def score(
 
     raw_rating = config.thresholds.rating(composite)
     rating, flags = _apply_rules(security, view, config, raw_rating, confidence, present_cw == 0)
+    contributions.sort(key=lambda c: abs(c.points), reverse=True)
+    return ScoreResult(
+        security_id=security.id,
+        as_of=as_of,
+        composite=composite,
+        rating=rating,
+        raw_rating=raw_rating,
+        confidence=confidence,
+        coverage=round(coverage, 4),
+        agreement=round(agreement, 4),
+        categories=cat_results,
+        contributions=contributions,
+        flags=flags,
+        data_date=view.last_bar_date(),
+    )
+
+
+def readings(
+    security: SecurityRef, as_of: datetime, view: PointInTimeView, config: ModelConfig
+) -> tuple[dict[str, float], ScoreResult]:
+    """Every signal's reading as the model with every signal at weight 1 uses it (what a
+    machine-learning model reads, in training and in scoring)."""
+    full = score(security, as_of, view, all_on(config))
+    return {c.signal_type: c.signal_score for c in full.contributions}, full
+
+
+def _score_ml(
+    security: SecurityRef, as_of: datetime, view: PointInTimeView, config: ModelConfig
+) -> ScoreResult:
+    m = config.ml
+    if m is None:
+        raise ValueError("not a machine-learning model")
+    values, full = readings(security, as_of, view, config)
+    evidence = {c.signal_type: c.evidence for c in full.contributions}
+    x = m.vector(values)
+    prediction, parts = m.attribute(x)
+    composite = m.composite(prediction)
+    raw = [50 * p / m.scale for p in parts]
+    total = sum(raw)
+    factor = (composite - 50) / total if abs(total) > 1e-9 else 0.0
+    catalog = catalog_by_type()
+    imp = m.importance or {f: 1.0 / len(m.features) for f in m.features}
+    contributions: list[Contribution] = []
+    cat_pts: dict[str, float] = {}
+    cat_imp: dict[str, float] = {}
+    cat_have: dict[str, float] = {}
+    group_pts: dict[str, float] = {}
+    present_imp = 0.0
+    for f, v, pts in zip(m.features, x, raw, strict=True):
+        entry = catalog.get(f)
+        cat = entry.category if entry else "technical"
+        group = entry.group if entry else ""
+        here = not math.isnan(v)
+        w = imp.get(f, 0.0)
+        cat_imp[cat] = cat_imp.get(cat, 0.0) + w
+        if here:
+            present_imp += w
+            cat_have[cat] = cat_have.get(cat, 0.0) + w
+        p = pts * factor
+        cat_pts[cat] = cat_pts.get(cat, 0.0) + p
+        group_pts[group] = group_pts.get(group, 0.0) + p
+        if here or abs(p) >= 0.0005:
+            contributions.append(
+                Contribution(
+                    f,
+                    (entry.label if entry else f) + ("" if here else " (no data)"),
+                    cat,
+                    group,
+                    round(v, 4) if here else 0.0,
+                    round(p, 3),
+                    evidence.get(f, []),
+                )
+            )
+    imp_total = sum(cat_imp.values()) or 1.0
+    cat_results = [
+        CategoryResult(
+            cat,
+            CATEGORIES.get(cat, cat),
+            round(max(-1.0, min(1.0, cat_pts[cat] / 50)), 4) if cat_have.get(cat) else None,
+            round(cat_pts[cat], 2),
+            round(cat_imp[cat] / imp_total, 4),
+            round(cat_have.get(cat, 0.0) / cat_imp[cat], 4) if cat_imp[cat] > 0 else 0.0,
+        )
+        for cat in CATEGORIES
+        if cat in cat_imp
+    ]
+    coverage = present_imp / imp_total
+    abs_sum = sum(abs(p) for p in group_pts.values())
+    agreement = abs(sum(group_pts.values())) / abs_sum if abs_sum > 0 else 0.0
+    confidence = round(100 * coverage * (0.5 + 0.5 * agreement))
+    raw_rating = config.thresholds.rating(composite)
+    no_data = all(math.isnan(v) for v in x)
+    rating, flags = _apply_rules(security, view, config, raw_rating, confidence, no_data)
     contributions.sort(key=lambda c: abs(c.points), reverse=True)
     return ScoreResult(
         security_id=security.id,

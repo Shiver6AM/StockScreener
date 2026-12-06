@@ -83,6 +83,7 @@ def suggest(config: ModelConfig, card: dict[str, Any]) -> tuple[ModelConfig, lis
             **config.model_dump(),
             "categories": {k: v.model_dump() for k, v in cats.items()},
             "description": desc,
+            "ml": None,  # a suggestion is a weighted model, even when studying a tree model
         }
     )
     return suggested, changes

@@ -39,11 +39,16 @@ class OptimizerSpec(BaseModel):
     deep_indicators: bool = False
     # tax withheld on US dividends in the simulations (15 = a TFSA; A2)
     us_dividend_withholding_pct: float = Field(default=0.0, ge=0, le=50)
+    # A3: train a machine-learning model (gradient-boosted trees) on the design years and
+    # test it instead of searching weights (the deep search is then off)
+    ml: bool = False
 
     @model_validator(mode="after")
     def _check(self) -> "OptimizerSpec":
         if self.horizon is not None and self.horizon not in HORIZONS:
             raise ValueError(f"horizon must be one of {HORIZONS}")
+        if self.ml:
+            self.deep = self.deep_indicators = False
         if self.deep_indicators:
             self.deep = True
         return self

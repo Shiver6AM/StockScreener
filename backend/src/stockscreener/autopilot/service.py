@@ -336,8 +336,14 @@ async def _optimizer_run(
         us_dividend_withholding_pct=TFSA_WITHHOLDING_PCT,
         deep=True,
         deep_indicators=exp.deep_indicators,
+        # A3: train trees instead (also how a machine-learning champion is fine-tuned:
+        # retrained; its weights aren't used)
+        ml=exp.source == "ml" or snapshot.ml is not None,
     )
-    size = exp.size + (" · deep + indicators" if exp.deep_indicators else " · deep")
+    if spec.ml:
+        size = exp.size + " · machine learning"
+    else:
+        size = exp.size + (" · deep + indicators" if exp.deep_indicators else " · deep")
     run = OptimizerRun(
         user_id=st.user_id,
         profile_id=pw.profile.id,
@@ -598,6 +604,8 @@ async def launch(
     label = SOURCE_LABELS[exp.source]
     if exp.source == "tweak":
         snapshot = base
+    elif exp.source == "ml":
+        snapshot = base  # its readings settings (half-lives, indicators); the trees are new
     elif exp.source == "classic":
         recipe, snapshot = classic_pick(base, sum(1 for r in rows if r[0] == "classic"))
         label = f"Classic recipe: {recipe}"
@@ -633,10 +641,13 @@ async def launch(
             rr.finished_at = datetime.now(UTC)
         what = "research run (then the optimizer)"
     else:
-        await _optimizer_run(db, st, c, snapshot, exp, enqueue)
-        what = f"{exp.size} optimizer run with deep search" + (
-            " and indicator settings" if exp.deep_indicators else ""
-        )
+        run = await _optimizer_run(db, st, c, snapshot, exp, enqueue)
+        if run.spec.get("ml"):
+            what = f"{exp.size} optimizer run training a machine-learning model"
+        else:
+            what = f"{exp.size} optimizer run with deep search" + (
+                " and indicator settings" if exp.deep_indicators else ""
+            )
     await note(db, st.user_id, "launch", f"#{c.id} started: {label} ({what}).", c.id, now)
     await db.commit()
     return c

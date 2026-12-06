@@ -7,6 +7,7 @@ from typing import Any
 from charts import build_heatmap, build_ic_heatmap, build_knob_ranges, build_sensitivity
 from common import call, profile_picker
 from guide import guide_button
+from ml_ui import ml_section
 
 import streamlit as st
 
@@ -109,6 +110,12 @@ def _form() -> None:
             help=opts.get("deep_indicators")
             or "The deep search also tries other indicator lengths and thresholds.",
         )
+        ml = st.checkbox(
+            "Machine-learning model (decision trees) instead of weights",
+            value=bool((profile.get("config") or {}).get("ml")),
+            help=opts.get("ml")
+            or "Trains gradient-boosted trees on the design years, then tests them.",
+        )
         name = st.text_input("Name (optional)", max_chars=120)
         go = st.form_submit_button("Start", type="primary")
     if go:
@@ -122,8 +129,9 @@ def _form() -> None:
             "random_portfolios": int(random_n),
             "research_run_id": rr["id"] if rr else None,
             "max_stocks": 40 if trial else None,
-            "deep": bool(deep or deep_ind),
-            "deep_indicators": bool(deep_ind),
+            "deep": bool(deep or deep_ind) and not ml,
+            "deep_indicators": bool(deep_ind) and not ml,
+            "ml": bool(ml),
         }
         body = {"profile_id": profile["id"], "name": name or None, "spec": spec}
         if call(lambda c: c.create_optimizer(body)):
@@ -148,6 +156,8 @@ def _show(run_id: int) -> None:
     names = ["Checks", "Rules", "Weightings", "Report", "Save & backtest"]
     if summary.get("deep"):
         names.insert(3, "Deep search")
+    if summary.get("ml"):
+        names.insert(3, "Machine learning")
     tabs = dict(zip(names, st.tabs(names), strict=True))
     with tabs["Checks"]:
         _checks(summary)
@@ -158,6 +168,9 @@ def _show(run_id: int) -> None:
     if "Deep search" in tabs:
         with tabs["Deep search"]:
             _deep(summary["deep"])
+    if "Machine learning" in tabs:
+        with tabs["Machine learning"]:
+            ml_section(summary["ml"])
     with tabs["Report"]:
         st.markdown(run["report"] or "")
     with tabs["Save & backtest"]:

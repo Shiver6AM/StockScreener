@@ -149,6 +149,10 @@ The Autopilot page shows:
 - **Leaderboard:** each candidate with its source, status, validation result, paper result and
   reasons.
 - **Decision log:** every start, rejection, promotion and rollback.
+- **Export for review:** one JSON file (`GET /autopilot/export`, also
+  `stockscreener autopilot export`) with everything needed to judge whether Autopilot is
+  improving. It has a digest of which checks fail most, near misses and the best result over
+  time, plus each candidate's weights against where its run started.
 - **Readiness bar** for real money:
   - at least 6 months of paper trading;
   - 30+ closed trades;

@@ -261,6 +261,16 @@ class ApiClient:
         result: dict[str, Any] = self._request("PUT", "/autopilot/settings", json=body)
         return result
 
+    def autopilot_export(self) -> str:
+        """The review export as JSON text (kept as is, for download)."""
+        try:
+            resp = self._client.get("/autopilot/export", timeout=300)
+        except httpx.HTTPError as exc:
+            raise ApiError(0, f"Can't reach the API at {self._client.base_url}: {exc}") from exc
+        if resp.status_code >= 400:
+            raise ApiError(resp.status_code, resp.text)
+        return resp.text
+
     def run_autopilot(self) -> dict[str, Any]:
         result: dict[str, Any] = self._request("POST", "/autopilot/run")
         return result

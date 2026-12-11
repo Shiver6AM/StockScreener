@@ -322,4 +322,29 @@ def autopilot_page() -> None:
             st.markdown(f"`{_when(e['at'])}` {e['message']}")
     else:
         st.caption("Nothing yet.")
+    _export()
     st.caption(DISCLAIMER)
+
+
+def _export() -> None:
+    st.subheader("Export for review")
+    st.caption(
+        "One file with everything needed to judge whether Autopilot is improving: the "
+        "champion's versions and weights, every challenger's checks and paper record, each "
+        "optimizer and research run's results, paper trading against the index, and the "
+        "decision log. Upload it to Claude to have the outcomes analysed. No passwords or "
+        "webhook links are included."
+    )
+    if st.button("Prepare export"):
+        text = call(lambda c: c.autopilot_export())
+        if text is not None:
+            st.session_state["autopilot_export"] = text
+    text = st.session_state.get("autopilot_export")
+    if text:
+        st.download_button(
+            f"Download autopilot_export.json ({len(text) // 1024} KB)",
+            text,
+            file_name="autopilot_export.json",
+            mime="application/json",
+            type="primary",
+        )

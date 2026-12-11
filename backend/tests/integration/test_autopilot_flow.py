@@ -205,6 +205,20 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     assert len(body["champion"]["readiness"]) == 4
     assert {c["status"] for c in body["candidates"]} >= {"promoted", "rejected"}
     assert body["disclaimer"].startswith("Personal research tool")
+    # the review export: everything in one file, nothing secret
+    r = await client.get("/autopilot/export", headers=h)
+    assert r.status_code == 200
+    assert "attachment" in r.headers["content-disposition"]
+    ex = r.json()
+    assert ex["about"]["disclaimer"].startswith("Personal research tool")
+    assert ex["settings"]["enabled"] is True
+    assert [v["version"] for v in ex["champion"]["versions"]] == [1, 2]
+    assert ex["champion"]["paper_record"]["stats"]["sessions"] > 0
+    assert {c["status"] for c in ex["candidates"]} >= {"promoted", "rejected"}
+    assert ex["digest"]["candidates"] == len(ex["candidates"])
+    assert ex["digest"]["check_failures"]
+    assert ex["optimizer_runs"] and ex["log"]
+    assert "discord.com/api/webhooks" not in r.text and "password" not in r.text.lower()
     r = await client.put(
         "/autopilot/settings", headers=h, json={"enabled": True, "start_profile_id": 99999}
     )

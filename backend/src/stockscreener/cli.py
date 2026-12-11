@@ -1,6 +1,7 @@
 """Admin command line. Run `stockscreener --help`."""
 
 import asyncio
+from typing import Any
 
 import typer
 from sqlalchemy import select, text
@@ -374,6 +375,30 @@ def _write_optimizer(run_id: int, out: str) -> None:
 def optimize_export(run_id: int, out: str = typer.Option(".", help="Folder to write to.")) -> None:
     """Write a finished optimizer run's report, summary, suggested model and rules."""
     _write_optimizer(run_id, out)
+
+
+autopilot_app = typer.Typer(help="Autopilot: the self-improving champion/challenger loop.")
+app.add_typer(autopilot_app, name="autopilot")
+
+
+@autopilot_app.command("export")
+def autopilot_export(
+    user_id: int = typer.Option(1, help="Whose Autopilot."),
+    out: str = typer.Option("autopilot_export.json", help="File to write."),
+) -> None:
+    """Write everything needed to review Autopilot (same as the page's export button)."""
+    import json
+    from pathlib import Path
+
+    from stockscreener.autopilot.export import build_export
+
+    async def _run() -> dict[str, Any]:
+        async with get_sessionmaker()() as db:
+            return await build_export(db, user_id)
+
+    data = asyncio.run(_run())
+    Path(out).write_text(json.dumps(data, indent=1, default=str), encoding="utf-8")
+    typer.echo(f"Wrote {out} ({Path(out).stat().st_size // 1024} KB)")
 
 
 if __name__ == "__main__":

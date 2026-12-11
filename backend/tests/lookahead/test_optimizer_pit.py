@@ -111,3 +111,31 @@ def test_later_data_never_changes_the_deep_search(deep_base: dict[str, Any]) -> 
     assert [t["validation_ic"] for t in res["deep"]["top"]] != [
         t["validation_ic"] for t in deep_base["deep"]["top"]
     ]
+
+
+def _ml_spec() -> OptimizerSpec:
+    return OptimizerSpec(
+        size="quick",
+        design_end=2023,
+        validation_end=2024,
+        random_portfolios=5,
+        sample_step=2,
+        horizon=5,
+        ml=True,
+    )
+
+
+def test_later_data_never_changes_the_trained_model() -> None:
+    """A3: the trees learn from the design years only. Changing everything after the last
+    design session leaves the trained model (every tree, the scale, the importance) and every
+    design-year choice the same."""
+    w = big_world()
+    base = run_offline(context(w, swing_default(), _ml_spec()), w.inputs)
+    assert "error" not in base
+    assert base["suggested"].ml is not None
+    w2 = perturbed(big_world(), LAST_DESIGN_SESSION, 1)
+    res = run_offline(context(w2, swing_default(), _ml_spec()), w2.inputs)
+    assert "error" not in res
+    assert res["ml"] == base["ml"]
+    assert _design_view(res) == _design_view(base)
+    assert res["checks"].get("validation") != base["checks"].get("validation")

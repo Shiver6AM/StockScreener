@@ -868,6 +868,15 @@ in the random and guided search, and in the walk-forward. Changed settings are l
 the suggestion. Saving the suggestion saves them with the model (see *Indicator settings* in the
 model editor).
 
+### Machine-learning model
+Tick **Machine-learning model** to train decision trees instead of searching weights. The
+trees learn from the design years which stocks went on to beat the others, reading every
+signal with history. Then they get the same rules search and checks as any model. The
+**Machine learning** tab shows what the model leans on most. Its design-year numbers flatter
+it, because it learned from those years: only the validation years count. Saving the
+suggestion saves the trees with the model. The model editor then shows only its ratings and
+rules, because its weights aren't used. To change what it learned, train it again here.
+
 ### Watch out for
 - Every setting tried is another look at the same history. The report counts these tries, and
   the deflated Sharpe allows for them.
@@ -1215,6 +1224,15 @@ Autopilot:
   trips, lower costs.
 - *US dividend tax*: Canada's TFSA doesn't shield US dividends from the 15% US tax; an RRSP does.
 The optimizer tries the first three and keeps one only if it clearly helps on the design years.
+
+<!-- term: ml_model | title: Machine-learning model (decision trees) | group: Backtesting | covers: optimizer:ml -->
+A model that learns from past data instead of using weights you set. Here it is a set of
+*gradient-boosted decision trees*: each tree asks a few yes/no questions about a stock's signals
+("is the 12-month momentum above 0.3? is the RSI below 40?") and adds a small push up or down.
+The pushes from all the trees make the score. Trees can spot combinations a weighted sum can't,
+but they also memorize noise more easily. That's why the app judges them only on years they
+never saw, and paper-trades them before trusting them. Each score is split into the push each
+signal gave, so you can still see why a stock scored what it did.
 
 <!-- term: win_rate | title: Win rate and profit factor | group: Backtesting | covers: backtest:win_rate, backtest:profit_factor, backtest:avg_win, backtest:avg_loss -->
 *Win rate*: the share of trades that made money. A strategy can win less than half the time and

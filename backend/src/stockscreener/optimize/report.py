@@ -75,6 +75,8 @@ def build_summary(
     }
     if res.get("deep"):
         out["deep"] = {**res["deep"], "knobs": res["deep"].get("knobs", [])[:DEEP_KNOBS]}
+    if res.get("ml"):
+        out["ml"] = res["ml"]
     plain: dict[str, Any] = json.loads(json.dumps(json_safe(out), default=str))
     if size(plain) > MAX_SUMMARY_BYTES:
         plain["rules"]["top"] = plain["rules"]["top"][:5]
@@ -161,6 +163,30 @@ def deep_lines(deep: dict[str, Any] | None) -> list[str]:
             lines.append(f"| {c['label']} | {c['from_label']} | {c['to_label']} |")
         if len(big) > 25:
             lines.append(f"| … and {len(big) - 25} more | | |")
+    return [*lines, ""]
+
+
+def ml_lines(ml: dict[str, Any] | None) -> list[str]:
+    """The machine-learning model's section of report.md (A3)."""
+    if not ml:
+        return []
+    t = ml.get("trained") or {}
+    lines = [
+        "## Machine-learning model (A3)",
+        "",
+        f"**{t.get('trees')}** gradient-boosted trees (up to {t.get('max_leaf_nodes')} leaves "
+        f"each) learned from **{t.get('rows')}** stock-days of the design years "
+        f"({t.get('design_years')}), reading {t.get('features')} signals. Target: "
+        f"{t.get('target')}. Its design-year IC is in-sample (it learned from those years); "
+        "the validation years are its real test.",
+        "",
+        "What it leans on most (share of its score breakdown on the training rows):",
+        "",
+        "| Signal | Share |",
+        "|---|---|",
+    ]
+    for sig, share in (ml.get("importance") or {}).items():
+        lines.append(f"| {sig} | {_pct(share * 100) if isinstance(share, float) else share} |")
     return [*lines, ""]
 
 
@@ -261,6 +287,7 @@ def build_report(res: dict[str, Any], model: str, created: date, trials_total: i
         "holdout (look once, at the very end).",
         "",
         *deep_lines(res.get("deep")),
+        *ml_lines(res.get("ml")),
         "## Weightings tried (IC on the design years)",
         "",
         "| Candidate | Design IC | t | Validation IC | vs current |",

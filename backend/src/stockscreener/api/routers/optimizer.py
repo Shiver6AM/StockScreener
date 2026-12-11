@@ -39,6 +39,14 @@ DEEP_INDICATORS = (
     "at a time and together with the weights. Turns on the deep search. Adds roughly 10-30 "
     "minutes more on the S&P 500."
 )
+ML = (
+    "Machine-learning model: instead of searching weights, train decision trees "
+    "(gradient-boosted) on the design years to rank stocks from every signal with history, "
+    "then test them like any model (validation years, overfitting checks, rules). The trees "
+    "can find combinations a weighted sum can't, but overfit more easily: only the "
+    "validation years count. Pick this to retrain a machine-learning model. Turns the deep "
+    "search off."
+)
 
 
 class CreateOptimizer(BaseModel):
@@ -132,6 +140,7 @@ async def options(db: DbSession, user: CurrentUser) -> dict[str, Any]:
         "sizes": SIZES,
         "deep": DEEP,
         "deep_indicators": DEEP_INDICATORS,
+        "ml": ML,
         "research_runs": [{"id": i, "name": n} for i, n in research],
         "defaults": OptimizerSpec().model_dump(mode="json"),
         "disclaimer": NOT_ADVICE,
@@ -160,8 +169,17 @@ async def create_run(db: DbSession, user: CurrentUser, body: dict[str, Any]) -> 
             raise _bad(ValueError("That research run wasn't found or hasn't finished."))
     if await count_running(db, user.id) >= MAX_ACTIVE:
         raise _bad(ValueError("An optimizer run is already waiting or running."), 429)
+    if not spec.ml and ModelConfig.model_validate(version.config).ml is not None:
+        raise _bad(
+            ValueError(
+                "This is a machine-learning model: its weights aren't used, so there's nothing "
+                'to search. Tick "Machine-learning model" to retrain it.'
+            )
+        )
     size = f"trial ({spec.max_stocks} stocks)" if spec.max_stocks else spec.size
-    if spec.deep:
+    if spec.ml:
+        size += " · machine learning"
+    elif spec.deep:
         size += " · deep + indicators" if spec.deep_indicators else " · deep"
     default = f"{pw.profile.name} v{version.version} · {UNIVERSES[spec.universe]} · {size}"
     run = OptimizerRun(

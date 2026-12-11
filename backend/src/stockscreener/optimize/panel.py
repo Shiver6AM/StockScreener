@@ -33,12 +33,13 @@ from stockscreener.optimize.fast import Layout, capture, variant_col
 from stockscreener.research.dataset import forward_returns, fwd_col, in_membership
 from stockscreener.scoring.config import ModelConfig
 from stockscreener.scoring.data import lookbacks
-from stockscreener.scoring.engine import score
+from stockscreener.scoring.engine import readings, score
 from stockscreener.scoring.pit import FxObs, PitData
 from stockscreener.technicals.settings import TechnicalSettings
 from stockscreener.technicals.signals import signal_frame
 
 BATCH = 25
+SIG = "sig:"  # (optimize.ml reads these back, rounded to the stored 4 decimals)
 CHECK_COL = "c:_fast_check"
 
 
@@ -57,6 +58,8 @@ class Shared:
     # the fast re-scoring against it
     capture: Layout | None = None
     check: ModelConfig | None = None
+    # A3: also record every signal's reading (`sig:` columns) for training a model
+    features: bool = False
 
 
 def sample_rows(inp: SecurityInputs, membership: Membership, s: Shared) -> pl.DataFrame | None:
@@ -86,6 +89,9 @@ def sample_rows(inp: SecurityInputs, membership: Membership, s: Shared) -> pl.Da
         for key, cfg in s.configs.items():
             v = view if cfg.technicals == s.base.technicals else pits[cfg.technicals].view(as_of)
             row[f"c:{key}"] = score(ref, as_of, v, cfg).composite
+        if s.features:
+            values, _ = readings(ref, as_of, view, s.base)
+            row.update({SIG + k: x for k, x in values.items()})
         if s.capture is not None and s.check is not None:
             row.update(capture(view, s.base, s.capture))
             row[CHECK_COL] = score(ref, as_of, view, s.check).composite
@@ -95,8 +101,8 @@ def sample_rows(inp: SecurityInputs, membership: Membership, s: Shared) -> pl.Da
     if not rows:
         return None
     df = pl.from_dicts(rows, infer_schema_length=None)
-    readings = [c for c in df.columns if c.startswith(("r:", "e:"))]
-    return df.with_columns(pl.col(readings).cast(pl.Float32)) if readings else df
+    floats = [c for c in df.columns if c.startswith(("r:", "e:", SIG))]
+    return df.with_columns(pl.col(floats).cast(pl.Float32)) if floats else df
 
 
 def _slim(series: ScoreSeries) -> ScoreSeries:

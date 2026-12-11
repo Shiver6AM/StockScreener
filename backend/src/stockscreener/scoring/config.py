@@ -12,6 +12,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from stockscreener.scoring.catalog import CATEGORIES, GROUP_BY_KEY, GROUPS, newer_than
+from stockscreener.scoring.ml import MlModel
 from stockscreener.technicals.settings import TechnicalSettings
 
 SCHEMA_VERSION = 3  # 2: R3 signals (12-1 momentum, reversal, ...); 3: social (Phase 6)
@@ -128,6 +129,9 @@ class ModelConfig(_Strict):
     freshness: Freshness = Field(default_factory=Freshness)
     # indicator settings (R10b): technical signals are recomputed when they aren't the defaults
     technicals: TechnicalSettings = Field(default_factory=TechnicalSettings)
+    # A3: a machine-learning model; when set it makes the composite from the readings of
+    # every signal (`all_on`), and the category/group weights above are not used for it
+    ml: MlModel | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -182,6 +186,26 @@ class ModelConfig(_Strict):
     def category_weight(self, category: str) -> float:
         cc = self.categories.get(category)
         return cc.weight if cc else 0.0
+
+
+def all_on(config: ModelConfig) -> ModelConfig:
+    """The model with every category, group and signal switched on at weight 1, keeping its
+    half-lives and freshness, so score() reports a reading for every signal that has data.
+    (A machine-learning model is dropped: these are the readings it reads.)"""
+    cats: dict[str, CategoryConfig] = {}
+    for cat in CATEGORIES:
+        groups = {
+            g.key: GroupConfig(weight=1.0, half_life_days=config.group(cat, g.key).half_life_days)
+            for g in GROUPS
+            if g.category == cat
+        }
+        cats[cat] = CategoryConfig(weight=1.0, groups=groups)
+    return config.model_copy(update={"categories": cats, "ml": None})
+
+
+def weighted(config: ModelConfig) -> ModelConfig:
+    """The model without its machine-learning part (its weights alone)."""
+    return config if config.ml is None else config.model_copy(update={"ml": None})
 
 
 def _cat(weight: float, **groups: GroupConfig) -> CategoryConfig:

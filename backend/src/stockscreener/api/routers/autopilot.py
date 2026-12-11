@@ -1,14 +1,16 @@
 """Autopilot (ADR 0016): settings, the champion and why it is trusted, challengers, the
 decision log. Never places a real order (rule 8)."""
 
+import json
 from datetime import UTC, datetime
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Response
 
 from stockscreener.api.deps import CurrentUser, DbSession
 from stockscreener.api.queue import enqueue
 from stockscreener.autopilot import service
+from stockscreener.autopilot.export import build_export
 from stockscreener.autopilot.service import AutopilotError, SettingsIn
 from stockscreener.scoring.service import ProfileError
 
@@ -40,3 +42,16 @@ async def run_now(db: DbSession, user: CurrentUser) -> dict[str, Any]:
     if not st.enabled:
         raise HTTPException(status_code=422, detail="Switch Autopilot on first.")
     return await service.tick(db, user.id, datetime.now(UTC), enqueue)
+
+
+@router.get("/export")
+async def export(db: DbSession, user: CurrentUser) -> Response:
+    """Everything needed to review how Autopilot is doing, as one JSON file."""
+    now = datetime.now(UTC)
+    data = await build_export(db, user.id, now)
+    name = f"autopilot_export_{now:%Y-%m-%d}.json"
+    return Response(
+        json.dumps(data, indent=1, default=str),
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )

@@ -479,6 +479,14 @@ paper replaces it. Pretend money only: it never places a real order.
 - **TFSA**: trading often inside a TFSA can lead the CRA to treat it as a business and tax the
   gains.
 
+### Export for review
+**Prepare export** at the bottom of the page makes one file
+(`autopilot_export.json`). It holds the champion's versions and weights, every challenger's
+checks and paper record, each optimizer and research run's results, paper trading against the
+index, the decision log and a short digest (which checks fail most, near misses, the best
+result so far). Upload it to Claude to have the outcomes analysed. It holds no passwords or
+webhook links.
+
 <!-- section: score.overview | title: The rating -->
 ### What you're looking at
 One number from 0 to 100 that sums up **everything the app tracks about this stock**: the chart,

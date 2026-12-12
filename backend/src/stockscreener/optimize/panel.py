@@ -31,6 +31,7 @@ from stockscreener.db.models import Security
 from stockscreener.markets import session_close_utc, sessions
 from stockscreener.optimize.fast import Layout, capture, variant_col
 from stockscreener.research.dataset import forward_returns, fwd_col, in_membership
+from stockscreener.resources import background_priority
 from stockscreener.scoring.config import ModelConfig
 from stockscreener.scoring.data import lookbacks
 from stockscreener.scoring.engine import readings, score
@@ -174,6 +175,12 @@ _SHARED: Shared | None = None
 _MODE = "sample"
 
 
+def _pool_init(shared: Shared, mode: str) -> None:
+    """A pool worker: lower priority (see resources.background_priority), then the data."""
+    background_priority()
+    _init(shared, mode)
+
+
 def _init(shared: Shared, mode: str) -> None:
     global _SHARED, _MODE
     _SHARED, _MODE = shared, mode
@@ -195,7 +202,7 @@ def _executor(shared: Shared, mode: str, workers: int) -> Executor | None:
     return ProcessPoolExecutor(
         max_workers=workers,
         mp_context=multiprocessing.get_context("spawn"),
-        initializer=_init,
+        initializer=_pool_init,
         initargs=(shared, mode),
     )
 

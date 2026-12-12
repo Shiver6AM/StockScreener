@@ -37,11 +37,20 @@ async def update_settings(db: DbSession, user: CurrentUser, body: SettingsIn) ->
 
 @router.post("/run")
 async def run_now(db: DbSession, user: CurrentUser) -> dict[str, Any]:
-    """One Autopilot step now (it also runs every night)."""
+    """One Autopilot step now (it also runs every half hour)."""
     st = await service.get_settings(db, user.id)
     if not st.enabled:
         raise HTTPException(status_code=422, detail="Switch Autopilot on first.")
     return await service.tick(db, user.id, datetime.now(UTC), enqueue)
+
+
+@router.get("/progress")
+async def progress(db: DbSession, user: CurrentUser) -> dict[str, Any]:
+    """Whether Autopilot is working toward the goal: a verdict and each check's finding."""
+    st = await service.get_settings(db, user.id)
+    out = await service.progress_report(db, st, datetime.now(UTC))
+    out["disclaimer"] = NOT_ADVICE
+    return out
 
 
 @router.get("/export")

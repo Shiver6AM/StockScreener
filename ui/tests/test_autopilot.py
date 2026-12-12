@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "streamlit"))
 
-from page_autopilot import check_line, gate_lines, strategy_words
+from page_autopilot import check_line, gate_lines, progress_lines, strategy_words
 
 
 def test_check_line() -> None:
@@ -56,3 +56,16 @@ def test_gate_lines_group_the_goal_and_its_alternative() -> None:
     assert lines.index("**Goal: beat the index**") < lines.index(
         "**Or: a clear step up from the champion**"
     )
+
+
+def test_progress_lines() -> None:
+    p = {
+        "findings": [
+            {"status": "ok", "title": "Experiments are running", "detail": "9 this week."},
+            {"status": "problem", "title": "Nothing gets through", "detail": "0 of 30."},
+        ]
+    }
+    lines = progress_lines(p)
+    assert lines[0] == "✅ **Experiments are running**: 9 this week."
+    assert lines[1].startswith("⚠️ **Nothing gets through**")
+    assert progress_lines({}) == []

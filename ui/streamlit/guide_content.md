@@ -484,6 +484,24 @@ places a real order.
 - **News and social** have no history to test, so they are kept to 10% of the score at most
   and judged on paper.
 - **Changes are slow on purpose**: every switch needs months of paper results.
+- **How often**: experiments run back to back, about 6 to 8 full runs a day, pausing while the
+  app downloads prices and scores stocks in the evening. They use the server's own
+  processors, not your internet allowance.
+
+### Is it working?
+At the top of the page, Autopilot checks its own progress every half hour, the way a reviewer
+would:
+- is the best result getting closer to (or past) the index;
+- are challengers getting through the checks, and what stops them most;
+- are the weights settling down instead of swinging;
+- do backtest results hold on years the search never saw;
+- does the model use a broad mix of signals;
+- is the champion keeping up with the index on paper;
+- are experiments running without errors;
+- do the checks themselves look sane.
+
+✅ fine · 👀 worth watching · ⚠️ a problem. Problems are also sent to Discord (once a week
+each), and the weekly and monthly summaries include the whole list.
 - **TFSA**: trading often inside a TFSA can lead the CRA to treat it as a business and tax the
   gains. Autopilot looks for models that review monthly or quarterly and hold for months.
 - **Ready for real money** still needs the champion to beat the index on paper. If no model

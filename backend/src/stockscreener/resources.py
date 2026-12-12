@@ -6,7 +6,9 @@ when *both* are near the threshold. See docs/ARCHITECTURE.md §3.
 """
 
 import asyncio
+import contextlib
 import math
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -18,6 +20,17 @@ from stockscreener.config import get_settings
 from stockscreener.db.models import ResourceSample
 
 WINDOW = timedelta(days=7)
+BACKGROUND_NICE = 10
+
+
+def background_priority() -> None:
+    """Lower this process's CPU priority: for the worker processes of long research and
+    optimizer runs, so the app's own jobs and pages stay quick while they run."""
+    # not on this platform / not allowed: run as is
+    with contextlib.suppress(AttributeError, OSError):
+        os.nice(BACKGROUND_NICE)
+
+
 MIN_SAMPLES = 288  # ~1 day of 5-minute samples before judging idle risk
 
 

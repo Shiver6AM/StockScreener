@@ -1,9 +1,10 @@
 """What Autopilot tries next (pure): which source a new challenger comes from, how big a
 run the night allows, and the classic recipes used as starting points."""
 
+import statistics
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, time, timedelta
 
 from stockscreener.research.config import all_on
 from stockscreener.scoring.catalog import CATEGORIES, GROUPS
@@ -38,16 +39,54 @@ class Experiment:
 
 def next_experiment(history: Sequence[str], local: datetime) -> Experiment:
     """The source after the last one launched (in SOURCES order), skipping weekend-only
-    sources on weeknights. Weeknights: quick deep runs; weekends: full runs with indicator
-    settings."""
+    sources on weekdays. Every run is full, with indicator settings: the wider search finds
+    more, and runs go back to back (see `fits`), so the time is there."""
     weekend = is_weekend(local)
     last = history[-1] if history else None
     i = SOURCES.index(last) + 1 if last in SOURCES else 0
     for k in range(len(SOURCES)):
         src = SOURCES[(i + k) % len(SOURCES)]
         if weekend or src not in WEEKEND_ONLY:
-            return Experiment(src, "full" if weekend else "quick", weekend)
-    return Experiment("tweak", "quick", False)  # unreachable: tweak is never weekend-only
+            return Experiment(src, "full", True)
+    return Experiment("tweak", "full", True)  # unreachable: tweak is never weekend-only
+
+
+# Experiments run back to back, one at a time, except when they would overlap the app's own
+# heavy jobs (Toronto time): the evening prices -> signals -> scores -> paper -> alerts chain
+# on weekdays, Saturday's scoring and paper trading, Sunday's index-history rebuild.
+# Weekday numbers: Monday 0 ... Sunday 6.
+PROTECTED: tuple[tuple[frozenset[int], time, time], ...] = (
+    (frozenset(range(5)), time(17, 0), time(23, 30)),
+    (frozenset({5}), time(11, 15), time(13, 45)),
+    (frozenset({6}), time(10, 45), time(15, 30)),
+)
+DEFAULT_RUN_MINUTES = 180.0  # a full run until there's a record of its own
+RUN_MARGIN = 1.15  # allow for a slower run than usual
+MAX_RUNS_PER_DAY = 12  # a safety cap; runs take hours, so it is rarely reached
+
+
+def expected_minutes(recent: Sequence[float]) -> float:
+    """How long the next run will likely take: the median of recent runs, with a margin."""
+    ok = [m for m in recent if m > 0]
+    base = statistics.median(ok) if ok else DEFAULT_RUN_MINUTES
+    return base * RUN_MARGIN
+
+
+def fits(start: datetime, minutes: float) -> bool:
+    """Whether a run starting at `start` (Toronto time) and lasting `minutes` stays clear of
+    every protected window."""
+    end = start + timedelta(minutes=minutes)
+    day = start.date()
+    while day <= end.date():
+        for days, a, b in PROTECTED:
+            if day.weekday() not in days:
+                continue
+            w0 = datetime.combine(day, a, start.tzinfo)
+            w1 = datetime.combine(day, b, start.tzinfo)
+            if start < w1 and end > w0:
+                return False
+        day += timedelta(days=1)
+    return True
 
 
 def _recipe(

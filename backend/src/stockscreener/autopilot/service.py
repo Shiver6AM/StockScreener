@@ -2,18 +2,19 @@
 the gates, new experiments on a schedule, and the Discord summaries."""
 
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from stockscreener.alerts.delivery import zone
 from stockscreener.alerts.rules import Candidate
 from stockscreener.alerts.service import get_settings_row, store_candidates
 from stockscreener.autopilot import explain
+from stockscreener.autopilot import progress as prog
 from stockscreener.autopilot.gates import (
     CHAMPION_MARGIN,
     DRAWDOWN_MARGIN,
@@ -35,9 +36,12 @@ from stockscreener.autopilot.gates import (
     validation_gate,
 )
 from stockscreener.autopilot.plan import (
+    MAX_RUNS_PER_DAY,
     SOURCE_LABELS,
     Experiment,
     classic_pick,
+    expected_minutes,
+    fits,
     next_experiment,
 )
 from stockscreener.autopilot.summary import Standing, SummaryData, build
@@ -386,18 +390,23 @@ async def _champion_rules(db: AsyncSession, st: AutopilotSettings, horizon: str)
     return _strategy(st, base)
 
 
-def _failed_checks(gates: Sequence[dict[str, Any]]) -> str:
-    # the goal checks (beat the index) and the champion checks are alternatives: when the
-    # goal is missed, say so once instead of listing each goal check
+def failed_list(gates: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The checks that failed. The goal checks (beat the index) and the champion checks are
+    alternatives: when the goal is missed, it is named once instead of each goal check."""
     goal = [g for g in gates if g.get("group") == "goal"]
     goal_ok = all(g.get("passed") is True for g in goal)
     bad = [
-        g["check"]
+        str(g["check"])
         for g in gates
         if g.get("passed") is not True and (goal_ok or g.get("group") != "goal")
     ]
     if not goal_ok:
         bad.append("Doesn't beat the index")
+    return bad
+
+
+def _failed_checks(gates: Sequence[dict[str, Any]]) -> str:
+    bad = failed_list(gates)
     return (
         "Failed: " + "; ".join(bad[:4]) + (f" (+{len(bad) - 4} more)" if len(bad) > 4 else "") + "."
     )
@@ -621,19 +630,37 @@ async def busy(db: AsyncSession, user_id: int) -> bool:
 async def launch(
     db: AsyncSession, st: AutopilotSettings, now: datetime, enqueue: Enqueue
 ) -> AutopilotCandidate | None:
-    """Start the next experiment: at most one per night, never while a run is going."""
+    """Start the next experiment whenever nothing else is running and it will finish before
+    the app's own heavy jobs (`plan.fits`): back to back, one at a time."""
+    # one tick at a time decides (a tick queued after a run can meet the cron's)
+    await db.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": LAUNCH_LOCK + st.user_id})
     if await busy(db, st.user_id):
         return None
     local = now.astimezone(TORONTO)
+    if not fits(local, expected_minutes(await _recent_minutes(db, st.user_id))):
+        return None
     rows = (
         await db.execute(
-            select(AutopilotCandidate.source, AutopilotCandidate.created_at)
+            select(
+                AutopilotCandidate.source,
+                AutopilotCandidate.created_at,
+                AutopilotCandidate.status,
+                AutopilotCandidate.reason,
+            )
             .where(AutopilotCandidate.user_id == st.user_id)
             .order_by(AutopilotCandidate.id)
         )
     ).all()
-    if rows and rows[-1][1].astimezone(TORONTO).date() == local.date():
+    today = [r for r in rows if r[1].astimezone(TORONTO).date() == local.date()]
+    if len(today) >= MAX_RUNS_PER_DAY:
         return None
+    last3 = rows[-3:]
+    if (
+        len(last3) == 3
+        and all((r[3] or "").startswith(FAILED_PREFIXES) for r in last3)
+        and now - last3[-1][1] < FAILURE_PAUSE
+    ):
+        return None  # three failures in a row: wait, rather than fail all day
     exp = next_experiment([r[0] for r in rows], local)
     champion = await scoring.get_profile(db, st.user_id, st.champion_profile_id or 0)
     base = champion.config
@@ -687,6 +714,29 @@ async def launch(
     await note(db, st.user_id, "launch", f"#{c.id} started: {label} ({what}).", c.id, now)
     await db.commit()
     return c
+
+
+LAUNCH_LOCK = 7_160_000  # advisory lock key base (+ user id)
+FAILED_PREFIXES = ("Optimizer run failed", "Research run failed")
+FAILURE_PAUSE = timedelta(hours=6)
+
+
+async def _recent_minutes(db: AsyncSession, user_id: int, n: int = 5) -> list[float]:
+    """How long this user's last finished optimizer runs took."""
+    rows = (
+        await db.execute(
+            select(OptimizerRun.started_at, OptimizerRun.finished_at)
+            .where(
+                OptimizerRun.user_id == user_id,
+                OptimizerRun.status == "done",
+                OptimizerRun.started_at.is_not(None),
+                OptimizerRun.finished_at.is_not(None),
+            )
+            .order_by(OptimizerRun.id.desc())
+            .limit(n)
+        )
+    ).all()
+    return [(b - a).total_seconds() / 60 for a, b in rows if a is not None and b is not None]
 
 
 # ---------------------------------------------------------------- the champion's record
@@ -751,9 +801,10 @@ def candidate_out(c: AutopilotCandidate) -> dict[str, Any]:
     }
 
 
-async def overview(db: AsyncSession, user_id: int) -> dict[str, Any]:
+async def overview(db: AsyncSession, user_id: int, now: datetime | None = None) -> dict[str, Any]:
     st = await get_settings(db, user_id)
     out: dict[str, Any] = {
+        "progress": await progress_report(db, st, now or datetime.now(UTC)),
         "settings": settings_out(st),
         "universes": UNIVERSES,
         "rules": {
@@ -761,6 +812,7 @@ async def overview(db: AsyncSession, user_id: int) -> dict[str, Any]:
             "drawdown_margin": DRAWDOWN_MARGIN,
             "max_trades_per_year": MAX_TRADES_PER_YEAR,
             "champion_margin": CHAMPION_MARGIN,
+            "max_runs_per_day": MAX_RUNS_PER_DAY,
             "untested_cap": UNTESTED_CAP,
             "min_paper_sessions": MIN_PAPER_SESSIONS,
             "max_paper_sessions": MAX_PAPER_SESSIONS,
@@ -966,6 +1018,9 @@ async def summary_data(
         running=f"{run[0]['name']} ({run[0]['stage'] or run[0]['status']})" if run else None,
         readiness=rec["readiness"],
         weights=explain.sentences(pw.config),
+        progress=(
+            prog.summary_lines(await progress_report(db, st, now)) if kind != "daily" else []
+        ),
     )
 
 
@@ -1007,6 +1062,117 @@ async def queue_summaries(db: AsyncSession, st: AutopilotSettings, now: datetime
     return queued
 
 
+# ---------------------------------------------------------------- progress toward the goal
+
+PASSED_STATUSES = ("validated", "paper", "promoted")
+
+
+def _dict(v: object) -> dict[str, Any]:
+    return v if isinstance(v, dict) else {}
+
+
+def _record(c: AutopilotCandidate, run: OptimizerRun | None) -> prog.Record:
+    summary = (run.summary or {}) if run is not None else {}
+    checks = _dict(summary.get("checks"))
+    shares: dict[str, float] = {}
+    if c.config:
+        try:
+            w = explain.weights(ModelConfig.model_validate(c.config), top=1000)
+            shares = {str(g["group"]): float(g["share"]) for g in w["groups"]}
+        except ValueError:
+            shares = {}
+    gates = c.gates or []
+    judged = bool(gates)
+    passed = judged and (
+        c.status in PASSED_STATUSES or (c.status in ("rejected", "retired") and bool(c.paper))
+    )
+    tier = (c.validation or {}).get("tier")
+    design = _dict(checks.get("design")).get("excess_cagr")
+    rand = _dict(checks.get("random")).get("median_sharpe")
+    return prog.Record(
+        id=c.id,
+        created_at=c.created_at,
+        source=c.source,
+        status=c.status,
+        reason=c.reason or "",
+        failed_run=(c.reason or "").startswith(FAILED_PREFIXES),
+        judged=judged,
+        passed=passed,
+        tier=str(tier) if tier else None,
+        score=c.score,
+        design_excess=float(design) if isinstance(design, int | float) else None,
+        random_median=float(rand) if isinstance(rand, int | float) else None,
+        failed_checks=failed_list(gates) if judged and not passed else (),
+        shares=shares,
+        finished_at=run.finished_at if run is not None else None,
+    )
+
+
+async def progress_report(db: AsyncSession, st: AutopilotSettings, now: datetime) -> dict[str, Any]:
+    """Whether Autopilot is working toward the goal (autopilot/progress.py)."""
+    cands = (
+        await db.scalars(
+            select(AutopilotCandidate)
+            .where(AutopilotCandidate.user_id == st.user_id)
+            .order_by(AutopilotCandidate.id)
+        )
+    ).all()
+    run_ids = [c.optimizer_run_id for c in cands if c.optimizer_run_id]
+    runs = {
+        r.id: r
+        for r in (await db.scalars(select(OptimizerRun).where(OptimizerRun.id.in_(run_ids)))).all()
+    }
+    recs = [_record(c, runs.get(c.optimizer_run_id) if c.optimizer_run_id else None) for c in cands]
+    rec = await champion_record(db, st)
+    champ_excess = None
+    for c in reversed(cands):
+        r = runs.get(c.optimizer_run_id) if c.optimizer_run_id else None
+        ck = _dict((r.summary or {}).get("checks")) if r is not None else {}
+        if ck.get("baseline") == "champion":
+            v = _dict(ck.get("current_validation")).get("excess_cagr")
+            champ_excess = float(v) if isinstance(v, int | float) else None
+            break
+    champ = prog.Champion(
+        sessions=int(rec.get("sessions") or 0),
+        return_pct=rec.get("return_pct"),
+        index_return_pct=rec.get("index_return_pct"),
+        validation_excess=champ_excess,
+    )
+    return prog.assess(recs, champ, now, st.enabled_at)
+
+
+async def queue_progress_alerts(
+    db: AsyncSession, st: AutopilotSettings, report: Mapping[str, Any], now: datetime
+) -> list[str]:
+    """Each problem the progress checks find goes to Discord once a week."""
+    week = now.astimezone(TORONTO).strftime("%G-W%V")
+    out = []
+    for f in report.get("findings") or []:
+        if f["status"] != prog.PROBLEM:
+            continue
+        key = f"autopilot:progress:{f['key']}:{week}"
+        stored = await store_candidates(
+            db,
+            st.user_id,
+            [
+                Candidate(
+                    key=key,
+                    kind="autopilot",
+                    rule_id=None,
+                    security_id=None,
+                    title=f"Autopilot needs attention: {f['title']}",
+                    body=f"**Autopilot needs attention: {f['title']}**\n{f['detail']}",
+                    url=None,
+                    available_at=now,
+                )
+            ],
+            now,
+        )
+        if stored:
+            out.append(key)
+    return out
+
+
 # ---------------------------------------------------------------- the job
 
 
@@ -1018,6 +1184,7 @@ async def tick(db: AsyncSession, user_id: int, now: datetime, enqueue: Enqueue) 
     moved = await advance(db, st, now, enqueue)
     started = await launch(db, st, now, enqueue)
     summaries = await queue_summaries(db, st, now)
+    summaries += await queue_progress_alerts(db, st, await progress_report(db, st, now), now)
     st.last_tick_at, st.last_error = now, None
     await db.commit()
     return {"moved": moved, "started": started.id if started else None, "summaries": summaries}

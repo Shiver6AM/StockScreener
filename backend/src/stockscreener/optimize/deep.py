@@ -7,7 +7,9 @@ Explore widely, choose carefully:
    keeping whatever helps) from the best of them.
 3. Pairs: heatmaps for the knobs that moved results most.
 4. Choose: among the best points, the one whose neighbours (each knob one step either way)
-   are good too (a plateau, not a peak), then shrunk halfway toward equal weights.
+   are good too (a plateau, not a peak), then shrunk halfway toward equal weights, then
+   only half of the way from the current model to that (one run can't swing the weights),
+   with every group kept at a small weight at least (no group is thrown out for good).
 5. Walk-forward: how the "pick the best" procedure did on each design year it hadn't seen,
    against the current model (only the unguided points, so later years can't leak in).
 
@@ -43,6 +45,9 @@ from stockscreener.scoring.config import ModelConfig
 W_GRID = (0.0, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0)
 SPLIT_GRID = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9)
 SHRINK = 0.5  # halfway toward equal weights
+STEP = 0.5  # a run moves the weights this share of the way from the current model
+GROUP_FLOOR = 0.25  # every group keeps at least this weight (1 = a normal group)
+WF_MIN_T = 1.0  # the walk-forward must favour the search at least this clearly
 WF_MIN_YEARS = 4  # design years before the first walk-forward test year
 PAIR_KNOBS = 4  # pairs among this many most influential knobs
 SEED = 7
@@ -252,6 +257,33 @@ def shrink(p: Point, current: Point, ks: list[Knob]) -> Point:
     return q
 
 
+def settle(p: Point, current: Point) -> Point:
+    """Part of the way from the current model to `p` (weights and the split; indicator
+    options and half-lives are taken as they are), every group at the floor at least."""
+    q = dict(p)
+    for k, v in p.items():
+        if k == "split" or k.startswith(("g:", "s:")):
+            q[k] = round(current.get(k, v) + STEP * (v - current.get(k, v)), 4)
+        if k.startswith("g:"):
+            q[k] = max(q[k], GROUP_FLOOR)
+    return q
+
+
+def wf_supports(wf: dict[str, Any] | None) -> tuple[bool, str]:
+    """Whether the walk-forward backs the search: on design years it hadn't seen, picking the
+    best did better than the current model on average, clearly enough."""
+    if not wf:
+        return False, "too few design years to check the search year by year"
+    t, diff = wf.get("t"), wf.get("mean_diff") or 0.0
+    if diff <= 0 or t is None or t < WF_MIN_T:
+        return False, (
+            f"year by year, the search didn't reliably beat the current model (better in "
+            f"{wf.get('better_years')} of {len(wf.get('years') or [])} years, t "
+            f"{t if t is not None else 'n/a'}; needs {WF_MIN_T:g})"
+        )
+    return True, ""
+
+
 def _changes(p: Point, base: Point, ks: list[Knob]) -> list[dict[str, Any]]:
     return [
         {
@@ -334,6 +366,7 @@ def run(
     target: str,
     size: str,
     progress: Progress | None = None,
+    seed: int = SEED,
 ) -> dict[str, Any]:
     """rows: pass 1's sample rows with the captured readings (fast.capture) and `target`."""
     eff = EFFORT.get(size, EFFORT["full"])
@@ -360,7 +393,7 @@ def run(
     ks = knobs(current, readings.lay)
     base = point_of(current)
     base = {k: round(v, 4) for k, v in base.items()}
-    rnd = random.Random(SEED)  # noqa: S311  (reproducible sampling, not security)
+    rnd = random.Random(seed)  # noqa: S311  (reproducible sampling, not security)
 
     # 1. one knob at a time
     sens: list[dict[str, Any]] = []
@@ -435,8 +468,9 @@ def run(
         plateau[s.key(p)] = sum(vals) / len(vals)
         prog(0.8 + 0.15 * (i + 1) / len(best), f"Deep search: plateau {i + 1}/{len(best)}")
     peak = max(best, key=lambda p: plateau[s.key(p)])
-    chosen = shrink(peak, base, ks)
+    chosen = settle(shrink(peak, base, ks), base)
     wf = walk_forward(unguided, s, base)
+    supported, why_not = wf_supports(wf)
     prog(1.0, "Deep search: done")
 
     top = [
@@ -466,6 +500,9 @@ def run(
             "changes": _changes(chosen, base, ks),
         },
         "walk_forward": wf,
+        "supported": supported,
+        "why_not": why_not,
+        "seed": seed,
         "evaluated": len(s.cache),
         "knob_count": len(ks),
         "point": chosen,

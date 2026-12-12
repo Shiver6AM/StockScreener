@@ -76,12 +76,14 @@ def _recipe(
 
 
 def classic_recipes(base: ModelConfig) -> list[tuple[str, ModelConfig]]:
+    """Every recipe is long-term: Autopilot looks for a model to hold for months with few
+    trades (costs, and a plan suited to a tax-free account), not a swing trader."""
     return [
         (
             "Momentum",
             _recipe(
                 base,
-                "swing",
+                "long_term",
                 "Momentum: buy what has risen most over the past year (skipping the last "
                 "month), confirmed by trend and strength against the market.",
                 {
@@ -119,7 +121,7 @@ def classic_recipes(base: ModelConfig) -> list[tuple[str, ModelConfig]]:
             "Trend following",
             _recipe(
                 base,
-                "swing",
+                "long_term",
                 "Trend following: hold stocks in steady uptrends that are beating the market; "
                 "step aside when the trend breaks.",
                 {"technical": {"": 1.0, "trend": 2.0, "relative": 1.0, "volatility": 0.5}},

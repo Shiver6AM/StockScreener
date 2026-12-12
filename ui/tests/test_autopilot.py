@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "streamlit"))
 
-from page_autopilot import check_line, strategy_words
+from page_autopilot import check_line, gate_lines, strategy_words
 
 
 def test_check_line() -> None:
@@ -41,3 +41,18 @@ def test_strategy_words_risk_rules() -> None:
     )
     assert "below its 200-day average" in words and "at most 3 per sector" in words
     assert "15% US dividend tax counted" in words
+
+
+def test_gate_lines_group_the_goal_and_its_alternative() -> None:
+    old = [{"check": "a", "passed": True, "value": 1}]
+    assert gate_lines(old) == ["✅ a (1)"]
+    gates = [
+        {"check": "Beats the index", "passed": False, "value": -0.5, "group": "goal"},
+        {"check": "PBO", "passed": True, "value": 0.1, "group": "required"},
+        {"check": "Beats the champion", "passed": True, "value": 6.4, "group": "champion"},
+    ]
+    lines = gate_lines(gates)
+    assert lines[0] == "**Always required**" and lines[1].startswith("✅ PBO")
+    assert lines.index("**Goal: beat the index**") < lines.index(
+        "**Or: a clear step up from the champion**"
+    )

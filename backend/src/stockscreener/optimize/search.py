@@ -18,6 +18,7 @@ import polars as pl
 
 from stockscreener.backtest.config import StrategyConfig, default_strategy
 from stockscreener.optimize.checks import (
+    ANNUAL,
     bootstrap,
     deflated_sharpe,
     leave_year_out,
@@ -154,6 +155,11 @@ def recommended_strategy(rules: Rules, spec: OptimizerSpec, horizon: str) -> Str
             "trailing_stop_pct": None,
             "take_profit_pct": None,
             "max_hold_sessions": rules.max_hold,
+            # the risk rules the search kept (A2) and the dividend tax it assumed
+            "market_filter_days": rules.market_filter,
+            "max_per_sector": rules.sector_cap,
+            "min_hold_sessions": rules.min_hold,
+            "us_dividend_withholding_pct": spec.us_dividend_withholding_pct,
             "commission": spec.commission,
             "slippage_bps": spec.slippage_bps,
             "fx_fee_pct": spec.fx_fee_pct,
@@ -165,6 +171,16 @@ def _r(v: float | None, nd: int = 3) -> float | None:
     return round(v, nd) if v is not None else None
 
 
+def years_of(o: Outcome) -> float:
+    return len(o.returns) / ANNUAL
+
+
+def trades_per_year(o: Outcome) -> float | None:
+    """Round trips (a buy and its sale) a year."""
+    t, y = o.stats.get("trades"), years_of(o)
+    return None if t is None or y <= 0 else float(t) / y
+
+
 def _brief(o: Outcome) -> dict[str, Any]:
     s = o.stats
     st = s["strategy"]
@@ -173,7 +189,11 @@ def _brief(o: Outcome) -> dict[str, Any]:
         "cagr": st.get("cagr"),
         "max_drawdown": st.get("max_drawdown"),
         "trades": s.get("trades"),
+        "years": _r(years_of(o), 2),
+        "trades_per_year": _r(trades_per_year(o), 1),
+        "avg_hold": s.get("avg_hold"),
         "turnover": s.get("turnover"),
+        "bench_max_drawdown": s["benchmark"].get("max_drawdown"),
         "bench_sharpe": s["benchmark"].get("sharpe"),
         "bench_cagr": s["benchmark"].get("cagr"),
         "ew_sharpe": s["benchmark_ew"].get("sharpe"),
@@ -211,7 +231,20 @@ def rules_stage(
         [Job(r.key(), strategy(r), start, end) for r in grid], prog(0.0, 0.7, "Rules grid")
     )
     scores = {o.key: objective(o) for o in outs}
-    best = choose(grid, scores)
+    pace = {o.key: trades_per_year(o) for o in outs}
+    limit = spec.max_trades_per_year
+
+    def within(keys: dict[str, float | None]) -> dict[str, float | None]:
+        """Scores of the settings that keep to the trading pace (the others can't be
+        chosen; if none do, all can, and the checks report the pace)."""
+        if limit is None:
+            return keys
+        ok = {k: v for k, v in keys.items() if (pace.get(k) or 0.0) <= limit}
+        if not any(v is not None for v in ok.values()):
+            return keys
+        return {k: (v if k in ok else None) for k, v in keys.items()}
+
+    best = choose(grid, within(scores))
     if best is None:
         return {"error": "No trading-rules setting produced a result."}
     cut = [r for r in cutoff_grid(best, entries, exits) if r.key() not in scores]
@@ -220,24 +253,35 @@ def rules_stage(
     )
     for o in outs2:
         scores[o.key] = objective(o)
+        pace[o.key] = trades_per_year(o)
     cut_all = cutoff_grid(best, entries, exits)
-    chosen = choose(cut_all, scores, axes=("entry", "exit")) or best
+    chosen = choose(cut_all, within(scores), axes=("entry", "exit")) or best
     # risk rules on top (A2): each combination on the design years; one is kept only if it
     # beats the plain rules by a margin, so noise doesn't add rules
-    over = [r for r in overlay_grid(chosen) if r.key() not in scores]
+    over = [r for r in overlay_grid(chosen, horizon) if r.key() not in scores]
     outs3 = runner.run(
         [Job(r.key(), strategy(r), start, end) for r in over], prog(0.85, 1.0, "Risk rules")
     )
     for o in outs3:
         scores[o.key] = objective(o)
+        pace[o.key] = trades_per_year(o)
+    allowed = within(scores)
     plain = scores.get(chosen.key())
     risk_rows = []
     best_over = chosen
-    for r in overlay_grid(chosen):
+    for r in overlay_grid(chosen, horizon):
         s = scores.get(r.key())
-        risk_rows.append({"key": r.key(), "rules": r.overlays() or ["none"], "sharpe": _r(s, 2)})
+        risk_rows.append(
+            {
+                "key": r.key(),
+                "rules": r.overlays() or ["none"],
+                "sharpe": _r(s, 2),
+                "trades_per_year": _r(pace.get(r.key()), 1),
+            }
+        )
         if (
             s is not None
+            and allowed.get(r.key()) is not None
             and plain is not None
             and r is not chosen
             and s > plain + OVERLAY_MARGIN
@@ -263,6 +307,8 @@ def rules_stage(
                 "cagr": by_key[r.key()].stats["strategy"].get("cagr"),
                 "max_drawdown": by_key[r.key()].stats["strategy"].get("max_drawdown"),
                 "trades": by_key[r.key()].stats.get("trades"),
+                "trades_per_year": _r(pace.get(r.key()), 1),
+                "within_pace": limit is None or (pace.get(r.key()) or 0.0) <= limit,
             }
             for r in [*grid, *cut, *over]
         ),
@@ -270,6 +316,7 @@ def rules_stage(
     )
     return {
         "grid_size": len(grid),
+        "max_trades_per_year": limit,
         "cutoff_trials": len(cut),
         "risk_trials": len(over),
         "risk_rules": risk_rows,
@@ -309,14 +356,8 @@ def checks_stage(
         "bootstrap": bootstrap(design_out.returns.astype(float)),
         "leave_year_out": leave_year_out(design_out.dates, design_out.returns.astype(float)),
     }
-    current = default_strategy(horizon).model_copy(
-        update={
-            "min_confidence": 0,  # like the chosen rules: the model's own rule decides
-            "commission": spec.commission,
-            "slippage_bps": spec.slippage_bps,
-            "fx_fee_pct": spec.fx_fee_pct,
-        }
-    )
+    current = baseline_strategy(spec, horizon)
+    out["baseline"] = "champion" if spec.champion is not None else "start"
     jobs = [Job("current_design", current, *win.design, which="current")]
     if win.validation is not None:
         v0, v1 = win.validation
@@ -353,7 +394,29 @@ def checks_stage(
     return out
 
 
-def acceptance(checks: dict[str, Any], weights: dict[str, Any]) -> list[dict[str, Any]]:
+def baseline_strategy(spec: OptimizerSpec, horizon: str) -> StrategyConfig:
+    """What the chosen model is compared with: the champion's own rules (Autopilot), else the
+    default rules for the horizon; either with this run's costs and cash."""
+    if spec.champion_strategy is not None:
+        base = spec.champion_strategy.model_copy(
+            update={"us_dividend_withholding_pct": spec.us_dividend_withholding_pct}
+        )
+    else:
+        base = default_strategy(horizon).model_copy(
+            update={"min_confidence": 0}  # like the chosen rules: the model's own rule decides
+        )
+    return base.model_copy(
+        update={
+            "commission": spec.commission,
+            "slippage_bps": spec.slippage_bps,
+            "fx_fee_pct": spec.fx_fee_pct,
+        }
+    )
+
+
+def acceptance(
+    checks: dict[str, Any], weights: dict[str, Any], max_trades_per_year: float | None = None
+) -> list[dict[str, Any]]:
     """docs/MODEL_OPTIMIZATION.md §6, as far as this run can tell (US or TSX alone; the final
     holdout is never looked at here)."""
     v = checks.get("validation") or {}
@@ -405,4 +468,13 @@ def acceptance(checks: dict[str, Any], weights: dict[str, Any]) -> list[dict[str
             c2.get("sharpe"),
         ),
     ]
+    if max_trades_per_year is not None:
+        tpy = v.get("trades_per_year")
+        rows.append(
+            (
+                f"Validation trades a year at most {max_trades_per_year:g} (low costs)",
+                None if tpy is None else bool(tpy <= max_trades_per_year),
+                tpy,
+            )
+        )
     return [{"check": a, "passed": b, "value": c} for a, b, c in rows]

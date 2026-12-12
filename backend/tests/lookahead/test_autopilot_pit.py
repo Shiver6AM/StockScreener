@@ -33,7 +33,7 @@ def test_validation_gate_never_reads_the_holdout() -> None:
     acc = [{"check": f"c{i}", "passed": True, "value": 1} for i in range(8)]
     s = {
         "acceptance": acc,
-        "checks": {"validation": {"max_drawdown": -10.0, "excess_cagr": 2.0}},
+        "checks": {"validation": {"max_drawdown": -10.0, "excess_cagr": 2.0, "trades_per_year": 9}},
         "spec": {},
     }
     a = gates.validation_gate(s)

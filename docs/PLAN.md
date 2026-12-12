@@ -128,6 +128,7 @@
   minimum hold, TFSA dividend withholding) in backtests, paper and the optimizer, ADR 0017
   — 2026-12-05
 - [x] A3: ML challengers (gradient-boosted trees as a model kind, nightly scores, explanations; ADR 0018)
+- [x] Review fixes after the first week (ADR 0019): trading pace and real costs, drawdown judged against the index, champion as the yardstick, fair random portfolios, steadier weight search
 - [ ] A4: smaller companies (S&P 600, Canadian small caps) with a survivorship discount
 - [ ] A5: real-money readiness and a "trades to place" list for manual TFSA trading
 

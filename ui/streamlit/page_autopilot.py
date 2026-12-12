@@ -46,6 +46,27 @@ def check_line(c: dict[str, Any]) -> str:
     return f"{icon} {c['check']}{val}"
 
 
+GROUP_TITLES = {
+    "required": "Always required",
+    "goal": "Goal: beat the index",
+    "champion": "Or: a clear step up from the champion",
+}
+
+
+def gate_lines(gates: list[dict[str, Any]]) -> list[str]:
+    """The gates as lines, grouped when they carry groups (runs from 2026-12-12 on): the
+    checks every challenger needs, then the goal and its alternative."""
+    if not any("group" in g for g in gates):
+        return [check_line(g) for g in gates]
+    out: list[str] = []
+    for key, title in GROUP_TITLES.items():
+        rows = [g for g in gates if g.get("group") == key]
+        if rows:
+            out.append(f"**{title}**")
+            out += [check_line(g) for g in rows]
+    return out
+
+
 def strategy_words(s: dict[str, Any] | None) -> str:
     if not s:
         return "—"
@@ -171,8 +192,8 @@ def _champion(ch: dict[str, Any], data: dict[str, Any]) -> None:
         promoted = ch.get("promoted_from")
         if promoted:
             st.markdown(f"Promoted from challenger #{promoted['id']} ({promoted['label']}).")
-            for g in promoted.get("gates") or []:
-                st.markdown(check_line(g))
+            for line in gate_lines(promoted.get("gates") or []):
+                st.markdown(line)
             p = promoted.get("paper") or {}
             if p:
                 st.markdown(
@@ -264,8 +285,8 @@ def _leaderboard(cands: list[dict[str, Any]]) -> None:
     st.markdown(
         f"**Source:** {SOURCE.get(c['source'], c['source'])} · started {_when(c['created_at'])}"
     )
-    for g in c.get("gates") or []:
-        st.markdown(check_line(g))
+    for line in gate_lines(c.get("gates") or []):
+        st.markdown(line)
     if c.get("paper"):
         for reason in c["paper"].get("reasons", []):
             st.markdown(f"- {reason}")

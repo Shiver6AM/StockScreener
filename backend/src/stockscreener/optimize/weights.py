@@ -85,6 +85,8 @@ def candidates(current: ModelConfig, suggested: ModelConfig | None) -> list[Cand
                 f"{blabel} without {g.label}",
                 _drop_group(base, g.category, g.key),
                 "drop_group",
+                # reported (does a group hurt?), never chosen: groups stay in play
+                selectable=False,
             )
         )
     for cat in ("technical", "fundamental", "news"):
@@ -173,6 +175,12 @@ def judge(
 def _why(chosen: str, best: Candidate, table: dict[str, Any]) -> str:
     if chosen == "current":
         return "kept the current weights: no candidate beat them clearly"
+    if best.key == "deep":
+        vs = table[best.key]["vs_current"]
+        return (
+            f"{best.label} beat the current model by {vs['diff']:.3f} IC (t {vs['t']:.1f}) "
+            "on the design years, and year by year on years it hadn't seen"
+        )
     vs = table[best.key]["vs_current"]
     return f"{best.label} beat the current model by {vs['diff']:.3f} IC (t {vs['t']:.1f})"
 

@@ -121,7 +121,8 @@ class Chosen:
             ctx.h,
             {
                 "model": permissive(self.config, self.entries),
-                "current": for_history(ctx.current),
+                # the checks compare with the champion when Autopilot names one
+                "current": for_history(ctx.spec.champion or ctx.current),
             },
             ctx.current,
         )
@@ -141,7 +142,14 @@ def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None)
         }
         return rows
     res = deep_search.run(
-        rows, readings, ctx.current, ctx.splits, fwd_col(ctx.h), ctx.spec.size, progress
+        rows,
+        readings,
+        ctx.current,
+        ctx.splits,
+        fwd_col(ctx.h),
+        ctx.spec.size,
+        progress,
+        seed=ctx.spec.seed,
     )
     res["check"] = check
     if "error" in res:
@@ -149,7 +157,8 @@ def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None)
         return rows
     point = res.pop("point")
     cfg = config_of(ctx.current, point, "Deep search (R10a).")
-    ctx.cands.append(Candidate("deep", "Deep search", cfg, "base"))
+    # chosen only if the year-by-year check backs it (else reported, not used)
+    ctx.cands.append(Candidate("deep", "Deep search", cfg, "base", selectable=res["supported"]))
     ctx.deep = res
     w = (ctx.current.category_weight("technical"), ctx.current.category_weight("fundamental"))
     return rows.with_columns(pl.Series(comp_col("deep"), readings.composite(point, w)))
@@ -186,6 +195,8 @@ def after_pass1(
             "this run tests a machine-learning model; its design-year IC is in-sample (it "
             "was trained on those years), so only the validation years judge it"
         )
+    if ctx.deep and "supported" in ctx.deep and not ctx.deep["supported"]:
+        w["why"] += f"; the deep search's weights weren't used: {ctx.deep['why_not']}"
     cfg = next(c.config for c in ctx.cands if c.key == w["chosen"])
     entries, exits = cutoff_levels(rows, w["chosen"], ctx.splits, cfg)
     return Chosen(w, cfg, entries, exits)
@@ -307,7 +318,7 @@ def finish(
         "weights": chosen.weights,
         "rules": {k: v for k, v in rs.items() if k not in ("outcomes", "scores")},
         "checks": ck,
-        "acceptance": acceptance(ck, chosen.weights),
+        "acceptance": acceptance(ck, chosen.weights, ctx.spec.max_trades_per_year),
         "suggested": suggested,
         "strategy": recommended_strategy(rules, ctx.spec, ctx.horizon),
         "windows": win,

@@ -175,6 +175,7 @@ def test_optimizer_risk_overlays() -> None:
 
     base = Rules(10, 5, None, 63, 60.0, 50.0)
     grid = overlay_grid(base)
+    assert overlay_grid(base, "long_term")[-1].min_hold == 63  # about three months
     assert len(grid) == 8 and grid[0] == base and grid[0].key() == base.key()
     assert len({r.key() for r in grid}) == 8
     full = grid[-1]

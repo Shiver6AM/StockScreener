@@ -13,7 +13,7 @@ import pytest
 
 from stockscreener.optimize.config import OptimizerSpec
 from stockscreener.optimize.pipeline import run_offline
-from stockscreener.scoring.config import swing_default
+from stockscreener.scoring.config import long_term_default, swing_default
 from tests.backtest_helpers import perturbed
 from tests.optimize_helpers import big_world, context
 
@@ -86,6 +86,7 @@ def _deep_design_view(res: dict[str, Any]) -> dict[str, Any]:
         "peak": [d["peak"]["design_ic"], d["peak"]["plateau_ic"]],
         "chosen": [d["chosen"]["design_ic"], d["chosen"]["changes"]],
         "evaluated": d["evaluated"],
+        "walk_forward": [d["walk_forward"], d["supported"]],  # design years only
     }
 
 
@@ -139,3 +140,35 @@ def test_later_data_never_changes_the_trained_model() -> None:
     assert res["ml"] == base["ml"]
     assert _design_view(res) == _design_view(base)
     assert res["checks"].get("validation") != base["checks"].get("validation")
+
+
+def _autopilot_spec() -> OptimizerSpec:
+    from stockscreener.backtest.config import StrategyConfig
+
+    return OptimizerSpec(
+        size="quick",
+        design_end=2023,
+        validation_end=2024,
+        random_portfolios=5,
+        sample_step=2,
+        horizon=5,
+        deep=True,
+        champion=long_term_default(),
+        champion_strategy=StrategyConfig(initial_capital=50_000, rebalance_every=21),
+        max_trades_per_year=20,
+        seed=11,
+    )
+
+
+def test_autopilot_runs_choose_from_design_years_only() -> None:
+    """The trading-pace limit (counted on design-year trades), the champion comparison and
+    the deep search's year-by-year check never let later data steer a choice."""
+    w = big_world()
+    base = run_offline(context(w, swing_default(), _autopilot_spec()), w.inputs)
+    assert "error" not in base and base["checks"]["baseline"] == "champion"
+    assert base["rules"]["max_trades_per_year"] == 20
+    w2 = perturbed(big_world(), LAST_DESIGN_SESSION, 2)
+    res = run_offline(context(w2, swing_default(), _autopilot_spec()), w2.inputs)
+    assert "error" not in res
+    assert _deep_design_view(res) == _deep_design_view(base)
+    assert res["checks"].get("current_validation") != base["checks"].get("current_validation")

@@ -42,6 +42,15 @@ class OptimizerSpec(BaseModel):
     # A3: train a machine-learning model (gradient-boosted trees) on the design years and
     # test it instead of searching weights (the deep search is then off)
     ml: bool = False
+    # Autopilot: the champion (model and its trading rules) the checks compare with, instead
+    # of the starting model with the default rules
+    champion: ModelConfig | None = None
+    champion_strategy: StrategyConfig | None = None
+    # trading pace: rules that make more round trips (a buy and its sale) a year than this on
+    # the design years aren't chosen; None = no limit
+    max_trades_per_year: float | None = Field(default=None, ge=1, le=1000)
+    # the deep search's random points (Autopilot varies it so no two runs are the same)
+    seed: int = Field(default=7, ge=0)
 
     @model_validator(mode="after")
     def _check(self) -> "OptimizerSpec":
@@ -121,12 +130,21 @@ class Rules:
                 "max_per_sector": self.sector_cap,
                 "min_hold_sessions": self.min_hold,
                 "us_dividend_withholding_pct": spec.us_dividend_withholding_pct,
+                "initial_capital": _capital(spec),
                 # (capped at StrategyConfig's limits when costs are doubled)
                 "commission": min(spec.commission * cost_factor, 100.0),
                 "slippage_bps": min(spec.slippage_bps * cost_factor, 500.0),
                 "fx_fee_pct": min(spec.fx_fee_pct * cost_factor, 5.0),
             }
         )
+
+
+def _capital(spec: OptimizerSpec) -> float:
+    """The champion's cash when comparing with it (a fixed commission weighs more on a small
+    account), else the default."""
+    if spec.champion_strategy is not None:
+        return spec.champion_strategy.initial_capital
+    return float(StrategyConfig.model_fields["initial_capital"].default)
 
 
 # Each axis in order, so "neighbours" are one step apart on one axis
@@ -137,11 +155,13 @@ AXES: dict[str, dict[str, dict[Size, tuple[object, ...]]]] = {
         "stop": {"quick": (None, 10.0), "full": (None, 10.0, 20.0)},
         "max_hold": {"quick": (20, 63), "full": (20, 63, 126, 252)},
     },
+    # long-term: few trades with low costs (a fixed commission on each trade, currency
+    # conversion on US stocks): a few large holdings, reviews every month or quarter
     "long_term": {
-        "positions": {"quick": (10, 20), "full": (10, 20, 30)},
-        "rebalance": {"quick": (5, 21), "full": (1, 5, 21)},
-        "stop": {"quick": (None, 20.0), "full": (None, 15.0, 30.0)},
-        "max_hold": {"quick": (126, 378), "full": (63, 126, 252, 378)},
+        "positions": {"quick": (10, 15), "full": (10, 15, 20)},
+        "rebalance": {"quick": (21, 63), "full": (5, 21, 63)},
+        "stop": {"quick": (None, 25.0), "full": (None, 20.0, 30.0)},
+        "max_hold": {"quick": (252, 378), "full": (126, 252, 378, 504)},
     },
 }
 ENTRY_QUANTILES = (0.80, 0.90, 0.95)  # top 20% / 10% / 5% of scores
@@ -164,18 +184,19 @@ def rule_grid(horizon: str, size: Size, entry: float, exit: float) -> list[Rules
 
 
 MARKET_FILTER_DAYS = 200
-MIN_HOLD = 10
+MIN_HOLD = {"swing": 10, "long_term": 63}  # sessions before a score sell (about 3 months)
 OVERLAY_MARGIN = 0.05  # a risk rule is kept only if it adds this much design Sharpe
 
 
-def overlay_grid(current: Rules) -> list[Rules]:
+def overlay_grid(current: Rules, horizon: str = "swing") -> list[Rules]:
     """The chosen rules with each combination of the risk rules (bad-market rule, sector
     limit, minimum hold), the plain rules first."""
     cap = max(2, current.positions // 4)
+    min_hold = MIN_HOLD["long_term" if horizon == "long_term" else "swing"]
     out = []
     for mkt in (None, MARKET_FILTER_DAYS):
         for sec in (None, cap):
-            for hold in (0, MIN_HOLD):
+            for hold in (0, min_hold):
                 out.append(replace(current, market_filter=mkt, sector_cap=sec, min_hold=hold))
     return out
 

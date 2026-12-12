@@ -59,9 +59,15 @@ class Outcome:
     stats: dict[str, Any]
 
 
-def shuffled(secs: list[SimSecurity], seed: int) -> list[SimSecurity]:
-    """Same stocks, same rules, but each day the scores are dealt out at random among the
-    stocks that have one: what picking at random from the same universe would have done."""
+SHUFFLE_BLOCK = 63  # sessions a random pairing lasts (about three months)
+
+
+def shuffled(secs: list[SimSecurity], seed: int, block: int = SHUFFLE_BLOCK) -> list[SimSecurity]:
+    """Same stocks, same rules, but scores dealt out at random: each stock trades on another
+    stock's scores, paired at random for `block` sessions at a time. What picking at random
+    from the same universe would have done, at the same trading pace (scores reshuffled
+    every day would make random portfolios sell almost every day and pay costs no real
+    strategy pays)."""
     rng = np.random.default_rng(seed)
     all_days = sorted({d for s in secs for d in s.scores.dates})
     di = {d: i for i, d in enumerate(all_days)}
@@ -73,22 +79,23 @@ def shuffled(secs: list[SimSecurity], seed: int) -> list[SimSecurity]:
     comp = [s.scores.composite.copy() for s in secs]
     conf = [s.scores.confidence.copy() for s in secs]
     rat = [list(s.scores.ratings) for s in secs]
+    perm = np.arange(n_secs)
     for i in range(n_days):
-        have = np.flatnonzero(owner[i] >= 0)
-        if have.size < 2:
+        if i % block == 0:
+            perm = rng.permutation(n_secs)
+        have = owner[i] >= 0
+        if int(have.sum()) < 2:
             continue
-        src = rng.permutation(have)
-        vals = [
-            (
-                secs[j].scores.composite[owner[i, j]],
-                secs[j].scores.confidence[owner[i, j]],
-                secs[j].scores.ratings[owner[i, j]],
-            )
-            for j in src
-        ]
-        for jj, (c, f, r) in zip(have.tolist(), vals, strict=True):
-            kk = int(owner[i, jj])
-            comp[jj][kk], conf[jj][kk], rat[jj][kk] = c, f, r
+        for j in np.flatnonzero(have).tolist():
+            # follow the pairing past stocks without a score that day: still one source per
+            # stock (the permutation's cycles end back at a stock that has one)
+            src = int(perm[j])
+            while not have[src]:
+                src = int(perm[src])
+            kk, ks = int(owner[i, j]), int(owner[i, src])
+            comp[j][kk] = secs[src].scores.composite[ks]
+            conf[j][kk] = secs[src].scores.confidence[ks]
+            rat[j][kk] = secs[src].scores.ratings[ks]
     out = []
     for j, s in enumerate(secs):
         sc = s.scores
@@ -122,6 +129,7 @@ def run_job(data: SimData, job: Job) -> Outcome:
     trades = s["trades"]
     stats["trades"] = trades.get("trades") if isinstance(trades, dict) else None
     stats["win_rate"] = trades.get("win_rate") if isinstance(trades, dict) else None
+    stats["avg_hold"] = trades.get("avg_hold") if isinstance(trades, dict) else None
     return Outcome(job.key, [p.date for p in res.equity][1:], rets.astype(np.float32), stats)
 
 

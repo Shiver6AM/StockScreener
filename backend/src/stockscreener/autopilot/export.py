@@ -69,6 +69,16 @@ def compact_config(cfg: Mapping[str, Any] | None) -> dict[str, Any] | None:
     return out
 
 
+def compact_spec(spec: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """A run's settings with the champion it compared with reduced to its weights."""
+    if spec is None:
+        return None
+    out = dict(spec)
+    if isinstance(out.get("champion"), Mapping):
+        out["champion"] = weights_of(out["champion"])
+    return out
+
+
 def weights_of(cfg: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """Category, group and signal weights in a short form: {category: {"weight": w,
     "groups": {group: w or {"weight": w, "signals": {...}, "half_life_days": h}}}}."""
@@ -218,7 +228,7 @@ def _run_out(r: OptimizerRun) -> dict[str, Any]:
         "status": r.status,
         "stage": r.stage,
         "error": r.error,
-        "spec": r.spec,
+        "spec": compact_spec(r.spec),
         "trials": r.trials,
         "created_at": _iso(r.created_at),
         "started_at": _iso(r.started_at),
@@ -363,7 +373,7 @@ async def build_export(
                 "name": r.name,
                 "status": r.status,
                 "error": r.error,
-                "spec": r.spec,
+                "spec": compact_spec(r.spec),
                 "created_at": _iso(r.created_at),
                 "minutes": _minutes(r.started_at, r.finished_at),
                 "summary": r.summary,

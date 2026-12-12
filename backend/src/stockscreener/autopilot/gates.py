@@ -12,17 +12,31 @@ import numpy as np
 from stockscreener.scoring.catalog import NO_HISTORY_CATEGORIES
 from stockscreener.scoring.config import ModelConfig
 
-MAX_DRAWDOWN_PCT = 25.0  # the owner's tolerable drop
+MAX_DRAWDOWN_PCT = 25.0  # the owner's tolerable drop in normal markets
+DRAWDOWN_MARGIN = 5.0  # in a crash: at most this many points worse than the index's own drop
+MAX_TRADES_PER_YEAR = 20.0  # round trips (a buy and its sale): costs and a long-term plan
+CHAMPION_MARGIN = 1.0  # %/yr a challenger must add to the champion's validation return
 UNTESTED_CAP = 0.10  # news + social share of category weight (no history to test them)
 MIN_PAPER_SESSIONS = 63  # about three months
 MAX_PAPER_SESSIONS = 252  # a year without a result: retired
 MIN_PAPER_TRADES = 5
 PROMOTE_VS_CHAMPION = 0.90
-PROMOTE_VS_INDEX = 0.80
+PROMOTE_VS_INDEX = 0.80  # reported, and needed to be ready for real money (readiness)
 REJECT_BELOW = 0.10
 BLOCK = 5
 DRAWS = 2000
 SEED = 7
+
+# the optimizer's checks that measure the goal (beating the index); the others say whether
+# a result can be trusted
+GOAL_CHECKS = frozenset(
+    {
+        "Validation excess return vs the index (after costs)",
+        "Validation excess return vs equal-weighted stocks",
+        "Validation Sharpe at least the index's",
+        "With costs doubled, Sharpe still at least the index's",
+    }
+)
 
 
 @dataclass
@@ -31,41 +45,130 @@ class GateResult:
     checks: list[dict[str, Any]]
     score: float | None  # validation excess return vs the index (%/yr), for ranking
     metrics: dict[str, Any] = field(default_factory=dict)
+    # "index": beats the index; "champion": clearly beats the champion, not the index yet
+    tier: str | None = None
+
+
+def drawdown_limit(bench_drawdown: float | None) -> float:
+    """The worst drop allowed (a positive %): the owner's limit, or in a crash the index's
+    own drop plus a margin (no stock picker avoids a crash the whole market goes through)."""
+    if bench_drawdown is None:
+        return MAX_DRAWDOWN_PCT
+    return max(MAX_DRAWDOWN_PCT, -bench_drawdown + DRAWDOWN_MARGIN)
+
+
+def _beats_champion(ck: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The challenger against the champion (its model and rules) on the validation years."""
+    val = ck.get("validation") or {}
+    cur = ck.get("current_validation") or {}
+    c2 = ck.get("validation_costs2") or {}
+    a, b = val.get("cagr"), cur.get("cagr")
+    gain = None if a is None or b is None else round(a - b, 2)
+    sa, sb = val.get("sharpe"), cur.get("sharpe")
+    c2a = c2.get("cagr")
+    return [
+        {
+            "check": f"Beats the champion by {CHAMPION_MARGIN:g}%/yr or more on validation",
+            "passed": None if gain is None else bool(gain >= CHAMPION_MARGIN),
+            "value": gain,
+            "group": "champion",
+        },
+        {
+            "check": "Sharpe at least the champion's on validation",
+            "passed": None if sa is None or sb is None else bool(sa >= sb),
+            "value": sa,
+            "group": "champion",
+        },
+        {
+            "check": "With costs doubled, still returns more than the champion",
+            "passed": None if c2a is None or b is None else bool(c2a >= b),
+            "value": c2a,
+            "group": "champion",
+        },
+    ]
 
 
 def validation_gate(summary: Mapping[str, Any]) -> GateResult:
-    """The optimizer's acceptance checks plus Autopilot's own: drawdown within the owner's
-    limit and a run on the whole list (not a trial). A check that couldn't be computed fails."""
-    checks = [dict(c) for c in summary.get("acceptance") or []]
-    val = (summary.get("checks") or {}).get("validation") or {}
+    """The optimizer's checks plus Autopilot's own. Every reliability check must pass
+    (overfitting checks, drawdown against the index's, trading pace, the whole list); then
+    either every goal check (beats the index) or, when the run compared with the champion,
+    every champion check (a clear step up, kept even before the index is beaten). A check
+    that couldn't be computed fails."""
+    rows = [dict(c) for c in summary.get("acceptance") or []]
+    for r in rows:
+        r["group"] = "goal" if r.get("check") in GOAL_CHECKS else "required"
+    ck = summary.get("checks") or {}
+    val = ck.get("validation") or {}
     dd = val.get("max_drawdown")
-    checks.append(
+    limit = drawdown_limit(val.get("bench_max_drawdown"))
+    rows.append(
         {
-            "check": f"Validation drawdown no worse than -{MAX_DRAWDOWN_PCT:g}%",
-            "passed": None if dd is None else bool(dd >= -MAX_DRAWDOWN_PCT),
+            "check": f"Validation drawdown no worse than -{limit:g}% (the index fell "
+            f"{_num(val.get('bench_max_drawdown'))}%)",
+            "passed": None if dd is None else bool(dd >= -limit),
             "value": dd,
+            "group": "required",
         }
     )
+    if not any("trades a year" in str(r.get("check")) for r in rows):
+        tpy = val.get("trades_per_year")
+        rows.append(
+            {
+                "check": f"Validation trades a year at most {MAX_TRADES_PER_YEAR:g} (low costs)",
+                "passed": None if tpy is None else bool(tpy <= MAX_TRADES_PER_YEAR),
+                "value": tpy,
+                "group": "required",
+            }
+        )
     trial = (summary.get("spec") or {}).get("max_stocks")
-    checks.append(
-        {"check": "Run on the whole list (not a trial)", "passed": not trial, "value": trial}
+    rows.append(
+        {
+            "check": "Run on the whole list (not a trial)",
+            "passed": not trial,
+            "value": trial,
+            "group": "required",
+        }
     )
-    passed = bool(checks) and all(c.get("passed") is True for c in checks)
+    vs_champion = ck.get("baseline") == "champion"
+    if vs_champion:
+        rows += _beats_champion(ck)
+
+    def ok(group: str) -> bool:
+        g = [r for r in rows if r["group"] == group]
+        # the required and champion checks must exist; goal checks may not (an old run)
+        return (bool(g) or group == "goal") and all(r.get("passed") is True for r in g)
+
+    required = ok("required")
+    tier = None
+    if required and ok("goal"):
+        tier = "index"
+    elif required and vs_champion and ok("champion"):
+        tier = "champion"
     metrics = {
         k: val.get(k)
         for k in (
             "sharpe",
             "cagr",
             "max_drawdown",
+            "bench_max_drawdown",
             "trades",
+            "trades_per_year",
+            "avg_hold",
             "excess_cagr",
             "excess_cagr_ew",
             "bench_sharpe",
             "bench_cagr",
         )
     }
+    cur = ck.get("current_validation") or {}
+    metrics["champion_cagr"] = cur.get("cagr") if vs_champion else None
     metrics["trials_total"] = summary.get("trials_total")
-    return GateResult(passed, checks, val.get("excess_cagr"), metrics)
+    metrics["tier"] = tier
+    return GateResult(tier is not None, rows, val.get("excess_cagr"), metrics, tier)
+
+
+def _num(v: Any) -> str:
+    return "?" if v is None else f"{v:g}"
 
 
 def cap_untested(config: ModelConfig, cap: float = UNTESTED_CAP) -> tuple[ModelConfig, bool]:
@@ -167,7 +270,11 @@ def paper_verdict(
             g *= 1 + r[d]
         return (g - 1) * 100
 
+    idx = [v for d, v in index if d <= as_of and ch and d >= ch[0][0]]
+    idx_dd = max_drawdown_pct(idx) if idx else None
+    limit = drawdown_limit(idx_dd)
     m = {
+        "index_drawdown_pct": None if idx_dd is None else round(idx_dd, 2),
         "sessions": sessions,
         "closed_trades": closed_trades,
         "max_drawdown_pct": round(dd, 2),
@@ -177,10 +284,8 @@ def paper_verdict(
         "prob_vs_champion": p_k,
         "prob_vs_index": p_i,
     }
-    if dd < -MAX_DRAWDOWN_PCT:
-        return Verdict(
-            "reject", [f"Paper drawdown {dd:.1f}% is worse than -{MAX_DRAWDOWN_PCT:g}%."], m
-        )
+    if dd < -limit:
+        return Verdict("reject", [f"Paper drawdown {dd:.1f}% is worse than -{limit:g}%."], m)
     if sessions < MIN_PAPER_SESSIONS:
         return Verdict("wait", [f"{sessions} of {MIN_PAPER_SESSIONS} paper sessions so far."], m)
     if p_k is not None and p_k < REJECT_BELOW:
@@ -190,16 +295,21 @@ def paper_verdict(
         reasons.append(
             f"Chance it beats the champion {_pct(p_k)} (needs {PROMOTE_VS_CHAMPION:.0%})."
         )
-    if p_i is None or p_i < PROMOTE_VS_INDEX:
-        reasons.append(f"Chance it beats the index {_pct(p_i)} (needs {PROMOTE_VS_INDEX:.0%}).")
     if closed_trades < MIN_PAPER_TRADES:
         reasons.append(f"{closed_trades} closed trades (needs {MIN_PAPER_TRADES}).")
     if not reasons:
+        # a clear step up from the champion is promoted; beating the index is the goal,
+        # reported here and required before real money (readiness)
+        vs_index = (
+            "and is beating the index"
+            if p_i is not None and p_i >= PROMOTE_VS_INDEX
+            else f"but isn't beating the index yet ({_pct(p_i)} chance)"
+        )
         return Verdict(
             "promote",
             [
-                f"Beat the champion with {_pct(p_k)} and the index with {_pct(p_i)} probability "
-                f"over {sessions} sessions; drawdown {dd:.1f}%."
+                f"Beat the champion with {_pct(p_k)} probability over {sessions} sessions "
+                f"{vs_index}; drawdown {dd:.1f}%."
             ],
             m,
         )

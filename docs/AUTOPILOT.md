@@ -25,8 +25,8 @@ These goals come from the owner's answers on 2026-12-05.
 | Goal | What it means for Autopilot |
 |---|---|
 | Beat the index | Every candidate is judged against the market index ("just hold the index"), not only against the current model. |
-| Diversified, can stand about a 25% drop | Candidates whose drawdown is above 25% are rejected. The A2 stage adds per-stock and per-sector caps. |
-| Steady gains, but act on big moves; few trades | Trading costs are counted in every test. The A2 stage adds cost-aware trading (no trade unless the expected gain beats its cost). |
+| Diversified, can stand about a 25% drop | Candidates that fall more than 25% are rejected; in a crash the whole market goes through, the limit is the index's own fall plus 5 points (ADR 0019). The A2 stage adds per-stock and per-sector caps. |
+| Steady gains, but act on big moves; few trades | The owner's real costs ($9.99 a trade, 1.5% currency conversion each way) are counted in every test. Long-term rules review monthly or quarterly with 10 to 20 holdings, and at most 20 round trips a year are allowed (ADR 0019). Frequent trading in a TFSA can also be taxed as business income. |
 | Paper first, then manual trading in a TFSA (about $50k) | Paper accounts are the live test. A readiness bar shows when results are solid enough for real money (A5). |
 | The system decides when to switch models and when to trade | Promotion is automatic. Every decision is logged with its reasons. |
 | Discord daily, weekly and monthly | These summaries go through the existing alert delivery (quiet hours, limits). |
@@ -53,7 +53,17 @@ These goals come from the owner's answers on 2026-12-05.
 | `fresh` | Optimizer deep search starting from every indicator at weight 1 (`all_on`) | Stops the search narrowing to whatever won last time. Signals dropped earlier get another chance. |
 | `ml` | Optimizer run that trains gradient-boosted trees on the design years instead of searching weights (A3) | Finds combinations of signals a weighted sum can't |
 | `research` | Research run (including gradient-boosted trees), then an optimizer run that starts from the research suggestion | Lets the data suggest the starting point |
-| `classic` | Well-known recipes (momentum, quality + value, trend-following) as a starting point for the optimizer | Long-tested ideas from finance research |
+| `classic` | Well-known recipes (momentum, quality + value, trend-following), all long-term, as a starting point for the optimizer | Long-tested ideas from finance research |
+
+Every optimizer run Autopilot starts:
+- compares with the **champion** as it trades now (its model and its paper account's rules),
+  not with the starting model under default rules;
+- may not choose trading rules that make more than 20 round trips a year on the design years;
+- uses its own random seed (the candidate's number), so no two runs search the same points.
+
+The deep search's weights are used only if the year-by-year (walk-forward) check backs them.
+They move only half way from the starting model, and every group keeps at least a quarter
+of a normal weight, so no group is dropped for good (ADR 0019).
 
 ### Gates (in order)
 
@@ -72,8 +82,15 @@ Each gate is recorded with its numbers and shown on the page.
    - still holds with costs doubled.
 
    Autopilot also requires:
-   - maximum drawdown at most 25%;
+   - maximum drawdown at most 25%, or in a crash the index's own fall plus 5 points;
+   - at most 20 round trips a year;
    - not a trial-sized run.
+
+   The first four checks above (index, equal weight, Sharpe, costs doubled) measure the goal.
+   A candidate that misses the goal but is a **clear step up from the champion** also passes:
+   on the validation years it returns at least 1%/yr more than the champion, with a Sharpe at
+   least as high, and still returns more with costs doubled. All the other checks still apply.
+   It is marked "not beating the index yet". (ADR 0019)
 
    A candidate that fails a check stays on record as rejected, with its reasons.
 3. **Paper trading.** A candidate that passes gets a model profile ("Autopilot challenger
@@ -84,12 +101,14 @@ Each gate is recorded with its numbers and shown on the page.
    - **Promote** when all of these hold:
      - the bootstrap says the challenger beat the champion's paper account with at least
        90% probability;
-     - it beat the index with at least 80% probability;
-     - its paper drawdown is at most 25%;
+     - its paper drawdown is within the limit (25%, or the index's own fall plus 5 points);
      - it made at least 5 trades.
+
+     Its chance of beating the index is reported with the promotion. Beating the index with
+     80% probability is required before real money (the readiness bar), not for promotion.
    - **Reject early** when either of these holds:
      - the chance it is better than the champion is below 10%;
-     - its drawdown is above 25%.
+     - its drawdown is beyond the limit.
    - **Retire** after 252 sessions (one year) without either result. A tie keeps the current
      champion.
 

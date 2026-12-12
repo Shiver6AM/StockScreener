@@ -45,7 +45,14 @@ class Queue:
 def _passing_summary() -> dict[str, Any]:
     return {
         "acceptance": [{"check": f"check {i}", "passed": True, "value": 1.0} for i in range(8)],
-        "checks": {"validation": {"max_drawdown": -15.0, "excess_cagr": 2.5, "sharpe": 1.0}},
+        "checks": {
+            "validation": {
+                "max_drawdown": -15.0,
+                "excess_cagr": 2.5,
+                "sharpe": 1.0,
+                "trades_per_year": 8.0,
+            }
+        },
         "spec": {"max_stocks": None},
         "trials_total": 500,
     }
@@ -98,6 +105,9 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     assert run is not None
     assert run.spec["deep"] is True and run.spec["size"] == "quick"
     assert run.spec["validation_end"] == 2023  # the holdout years are never used
+    # judged against the champion and its rules, at a low trading pace, with its own seed
+    assert run.spec["champion"] is not None and run.spec["champion_strategy"] is not None
+    assert run.spec["max_trades_per_year"] == 20 and run.spec["seed"] > 0
     assert res["summaries"] == ["autopilot:daily:2026-12-08"]
     # again the same night: busy, nothing new, no duplicate summary
     res2 = await service.tick(db, uid, TUE + timedelta(minutes=5), q)

@@ -443,8 +443,9 @@ brokerage account and never places a real order. Five tabs:
 ### What you're looking at
 **A system that keeps looking for a better model without being asked.** Each night it starts
 one experiment (a new version of the model), tests it on years of past prices, and puts the
-ones that pass on paper. Only one that keeps beating the current model **and** the index on
-paper replaces it. Pretend money only: it never places a real order.
+ones that pass on paper. Only one that keeps beating the current model on paper replaces it.
+Beating the index is the goal, and the bar for real money. Pretend money only: it never
+places a real order.
 - **Champion**: the model Autopilot currently trusts, and its paper account against simply
   holding the index fund.
 - **Why trust it**: the checks the champion passed, with their numbers. If it is still the
@@ -459,15 +460,22 @@ paper replaces it. Pretend money only: it never places a real order.
 1. **Where ideas come from**, in turn: fine-tune the champion; a fresh search starting with
    every indicator switched on (so ideas dropped earlier get another chance); a research run
    (weekends); and classic recipes (momentum, quality and value, trend following).
-2. **Backtest checks** on years the search never saw: it must beat the index and an
-   equal-weight portfolio after costs, beat 95% of random portfolios, pass the overfitting
-   checks (which get stricter the more experiments have been run), still work with costs
-   doubled, and never fall more than 25%.
+2. **Backtest checks** on years the search never saw, with your real costs ($9.99 a trade,
+   currency conversion on US stocks). It must beat 95% of random portfolios, pass the
+   overfitting checks (which get stricter the more experiments have been run), trade no more
+   than about 20 times a year (a buy and its sale count as one), and not fall more than 25%.
+   In a crash the whole market goes through, it may fall as much as the index plus 5 points.
+   Then either it beats the index and an equal-weight portfolio after costs, even with costs
+   doubled, or it is a clear step up from the champion (at least 1% a year more, with costs
+   doubled too).
 3. **Paper trading** for at least about three months, in its own account, next to the champion.
-4. **Promotion** when it has beaten the champion with 90% probability and the index with 80%
-   (judged by reshuffling its daily results thousands of times), with at least 5 trades. A
-   challenger with almost no chance is dropped; one with no clear result after a year retires.
-   The old champion's settings stay in the model's history.
+4. **Promotion** when it has beaten the champion with 90% probability (judged by reshuffling
+   its daily results thousands of times), with at least 5 trades. Whether it beats the index
+   is shown too. A challenger with almost no chance is dropped; one with no clear result after
+   a year retires. The old champion's settings stay in the model's history.
+5. **Steady steps**: a search moves the weights only half way toward what it found, only if
+   it also held up year by year, and every group of signals keeps some weight. The model
+   improves in steps instead of swinging from one extreme to another.
 
 ### Watch out for
 - **Beating the index is hard**: most professional funds don't manage it over long periods.
@@ -477,7 +485,9 @@ paper replaces it. Pretend money only: it never places a real order.
   and judged on paper.
 - **Changes are slow on purpose**: every switch needs months of paper results.
 - **TFSA**: trading often inside a TFSA can lead the CRA to treat it as a business and tax the
-  gains.
+  gains. Autopilot looks for models that review monthly or quarterly and hold for months.
+- **Ready for real money** still needs the champion to beat the index on paper. If no model
+  does after costs, simply holding an index fund is the honest answer.
 
 ### Export for review
 **Prepare export** at the bottom of the page makes one file

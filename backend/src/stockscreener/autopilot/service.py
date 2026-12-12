@@ -15,8 +15,11 @@ from stockscreener.alerts.rules import Candidate
 from stockscreener.alerts.service import get_settings_row, store_candidates
 from stockscreener.autopilot import explain
 from stockscreener.autopilot.gates import (
+    CHAMPION_MARGIN,
+    DRAWDOWN_MARGIN,
     MAX_DRAWDOWN_PCT,
     MAX_PAPER_SESSIONS,
+    MAX_TRADES_PER_YEAR,
     MIN_PAPER_SESSIONS,
     MIN_PAPER_TRADES,
     PROMOTE_VS_CHAMPION,
@@ -325,6 +328,7 @@ async def _optimizer_run(
     research_run_id: int | None = None,
 ) -> OptimizerRun:
     pw = await scoring.get_profile(db, st.user_id, st.champion_profile_id or 0)
+    champ_rules = await _champion_rules(db, st, pw.config.horizon)
     spec = OptimizerSpec(
         universe=st.universe,
         size=exp.size,
@@ -339,6 +343,11 @@ async def _optimizer_run(
         # A3: train trees instead (also how a machine-learning champion is fine-tuned:
         # retrained; its weights aren't used)
         ml=exp.source == "ml" or snapshot.ml is not None,
+        # judged against the champion as it trades now, at a pace that keeps costs low
+        champion=pw.config,
+        champion_strategy=champ_rules,
+        max_trades_per_year=MAX_TRADES_PER_YEAR,
+        seed=c.id,  # no two runs search the same random points
     )
     if spec.ml:
         size = exp.size + " · machine learning"
@@ -365,8 +374,30 @@ async def _optimizer_run(
     return run
 
 
+async def _champion_rules(db: AsyncSession, st: AutopilotSettings, horizon: str) -> StrategyConfig:
+    """The champion account's trading rules with the owner's cash and costs (its starting
+    rules if the account is gone)."""
+    acct = await db.get(PaperAccount, st.champion_account_id) if st.champion_account_id else None
+    base = (
+        StrategyConfig.model_validate(acct.strategy)
+        if acct is not None and acct.strategy
+        else starting_rules(horizon)
+    )
+    return _strategy(st, base)
+
+
 def _failed_checks(gates: Sequence[dict[str, Any]]) -> str:
-    bad = [g["check"] for g in gates if g.get("passed") is not True]
+    # the goal checks (beat the index) and the champion checks are alternatives: when the
+    # goal is missed, say so once instead of listing each goal check
+    goal = [g for g in gates if g.get("group") == "goal"]
+    goal_ok = all(g.get("passed") is True for g in goal)
+    bad = [
+        g["check"]
+        for g in gates
+        if g.get("passed") is not True and (goal_ok or g.get("group") != "goal")
+    ]
+    if not goal_ok:
+        bad.append("Doesn't beat the index")
     return (
         "Failed: " + "; ".join(bad[:4]) + (f" (+{len(bad) - 4} more)" if len(bad) > 4 else "") + "."
     )
@@ -534,12 +565,17 @@ async def advance(
                 c.updated_at = now
                 if gate.passed:
                     c.status = "validated"
-                    c.reason = "Passed every backtest check."
+                    c.reason = (
+                        "Passed every backtest check."
+                        if gate.tier == "index"
+                        else "Passed the backtest checks as a clear step up from the "
+                        "champion (not beating the index yet)."
+                    )
                     await note(
                         db,
                         st.user_id,
                         "validated",
-                        f"#{c.id} {c.label} passed every backtest check.",
+                        f"#{c.id} {c.label}: {c.reason}",
                         c.id,
                         now,
                     )
@@ -722,6 +758,9 @@ async def overview(db: AsyncSession, user_id: int) -> dict[str, Any]:
         "universes": UNIVERSES,
         "rules": {
             "max_drawdown_pct": MAX_DRAWDOWN_PCT,
+            "drawdown_margin": DRAWDOWN_MARGIN,
+            "max_trades_per_year": MAX_TRADES_PER_YEAR,
+            "champion_margin": CHAMPION_MARGIN,
             "untested_cap": UNTESTED_CAP,
             "min_paper_sessions": MIN_PAPER_SESSIONS,
             "max_paper_sessions": MAX_PAPER_SESSIONS,

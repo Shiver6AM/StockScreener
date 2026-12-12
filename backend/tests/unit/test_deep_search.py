@@ -131,6 +131,32 @@ def test_shrink_moves_halfway_and_keeps_zeros() -> None:
     assert q["split"] == pytest.approx((0.9 + cur["split"]) / 2, abs=1e-4)
 
 
+def test_settle_moves_part_way_and_keeps_every_group() -> None:
+    from stockscreener.optimize.deep import GROUP_FLOOR, STEP, settle
+
+    cur = point_of(swing_default())
+    p = dict(cur)
+    p["g:trend"], p["g:momentum"], p["split"] = cur["g:trend"] + 2.0, 0.0, 0.9
+    q = settle(p, cur)
+    assert q["g:trend"] == pytest.approx(cur["g:trend"] + STEP * 2.0, abs=1e-4)
+    assert q["split"] == pytest.approx(cur["split"] + STEP * (0.9 - cur["split"]), abs=1e-4)
+    assert all(v >= GROUP_FLOOR for k, v in q.items() if k.startswith("g:"))
+    hl = [k for k in p if k.startswith("hl:")]
+    assert all(q[k] == p[k] for k in hl)  # half-lives taken as they are
+
+
+def test_walk_forward_must_back_the_search() -> None:
+    from stockscreener.optimize.deep import wf_supports
+
+    assert wf_supports(None)[0] is False
+    good = {"years": [{}] * 8, "mean_diff": 0.02, "t": 1.21, "better_years": 5}
+    assert wf_supports(good) == (True, "")
+    weak = {**good, "t": 0.23}
+    ok, why = wf_supports(weak)
+    assert not ok and "5 of 8 years" in why
+    assert not wf_supports({**good, "mean_diff": -0.01})[0]
+
+
 def test_knobs_cover_technical_and_fundamental_only() -> None:
     base = swing_default()
     ks = {k.key: k for k in knobs(base, layout(base))}

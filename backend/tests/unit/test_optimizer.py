@@ -147,6 +147,32 @@ def test_rules_to_strategy_keeps_costs_and_vetoes() -> None:
     assert s.slippage_bps == 20 and s.commission == 2 and s.fx_fee_pct == 0.4
     rec = recommended_strategy(r, spec, "swing")
     assert rec.exit_ratings == ["Strong Sell", "Sell"] and rec.max_positions == 20
+    # the risk rules the search kept and the dividend tax reach the saved strategy
+    spec15 = OptimizerSpec(us_dividend_withholding_pct=15)
+    risky = replace(r, market_filter=200, sector_cap=3, min_hold=63)
+    rec2 = recommended_strategy(risky, spec15, "long_term")
+    assert rec2.market_filter_days == 200 and rec2.max_per_sector == 3
+    assert rec2.min_hold_sessions == 63 and rec2.us_dividend_withholding_pct == 15
+
+
+def test_long_term_grid_trades_slowly() -> None:
+    """Long-term rules review monthly or quarterly with a few holdings: a fixed commission
+    and currency conversion make frequent trading expensive."""
+    full = rule_axes("long_term", "full")
+    assert max(full["positions"]) <= 20  # type: ignore[type-var]
+    assert min(full["rebalance"]) >= 5  # type: ignore[type-var]
+    assert min(full["max_hold"]) >= 126  # type: ignore[type-var]
+    assert all(r >= 21 for r in rule_axes("long_term", "quick")["rebalance"])  # type: ignore[operator]
+
+
+def test_strategy_uses_the_champions_cash() -> None:
+    from stockscreener.backtest.config import StrategyConfig
+
+    r = Rules(10, 21, None, 252, 60.0, 50.0)
+    assert r.strategy(OptimizerSpec(), "long_term").initial_capital == 100_000
+    champ = StrategyConfig(initial_capital=50_000)
+    spec = OptimizerSpec(champion_strategy=champ)
+    assert r.strategy(spec, "long_term").initial_capital == 50_000
 
 
 @pytest.mark.parametrize("make", [swing_default, long_term_default])
@@ -201,6 +227,36 @@ def test_shuffled_keeps_each_days_scores() -> None:
     )
 
 
+def test_shuffled_pairings_last_a_block() -> None:
+    """Random portfolios trade on another stock's scores for a block of sessions, so they
+    trade at a pace like the real strategy's (not a new deal every day)."""
+    n_days, n_secs = 30, 6
+    days = [date(2024, 1, 2) + timedelta(days=i) for i in range(n_days)]
+    secs = []
+    for j in range(n_secs):
+        comp = np.full(n_days, float(j))  # each stock's own constant score
+        sc = ScoreSeries(
+            days,
+            comp,
+            np.full(n_days, 50, dtype=np.int16),
+            ["Hold"] * n_days,
+            np.zeros((n_days, 1)),
+            np.zeros((n_days, 1)),
+            [None] * n_days,
+        )
+        ref = SecurityRef(j + 1, f"S{j}", "US", "USD")
+        secs.append(SimSecurity(ref, ref.symbol, price_series_empty(), sc, None))
+    out = shuffled(secs, seed=3, block=10)
+    for s in out:
+        c = s.scores.composite
+        for b0 in range(0, n_days, 10):
+            assert len(set(c[b0 : b0 + 10].tolist())) == 1  # one source per block
+    # each day still a permutation of the real scores
+    for i in range(n_days):
+        assert sorted(s.scores.composite[i] for s in out) == list(map(float, range(n_secs)))
+    assert any(len(set(s.scores.composite.tolist())) > 1 for s in out)  # pairings change
+
+
 def price_series_empty():  # type: ignore[no-untyped-def]
     import polars as pl
 
@@ -222,8 +278,9 @@ def test_candidates() -> None:
     assert any(x.kind == "stress" and not x.selectable for x in c)
     for x in c:
         ModelConfig.model_validate(x.config.model_dump())
-        if x.kind != "stress":
-            assert x.selectable
+        # stress tests and leaving a group out are reported, never chosen (groups stay in
+        # play, ADR 0019)
+        assert x.selectable == (x.kind not in ("stress", "drop_group"))
     assert "research" not in [x.key for x in candidates(cur, None)]
 
 

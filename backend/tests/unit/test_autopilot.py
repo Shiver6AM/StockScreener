@@ -10,12 +10,22 @@ from stockscreener.scoring.catalog import GROUPS
 from stockscreener.scoring.config import swing_default
 from stockscreener.scoring.pit import TORONTO
 
+GOAL = sorted(gates.GOAL_CHECKS)
+
 
 def _summary(**over: object) -> dict[str, object]:
-    acc = [{"check": f"c{i}", "passed": True, "value": 1} for i in range(8)]
+    acc = [{"check": f"c{i}", "passed": True, "value": 1} for i in range(4)]
+    acc += [{"check": c, "passed": True, "value": 1} for c in GOAL]
     s: dict[str, object] = {
         "acceptance": acc,
-        "checks": {"validation": {"max_drawdown": -18.0, "excess_cagr": 3.2, "sharpe": 1.1}},
+        "checks": {
+            "validation": {
+                "max_drawdown": -18.0,
+                "excess_cagr": 3.2,
+                "sharpe": 1.1,
+                "trades_per_year": 12.0,
+            }
+        },
         "spec": {"max_stocks": None},
         "trials_total": 900,
     }
@@ -23,17 +33,81 @@ def _summary(**over: object) -> dict[str, object]:
     return s
 
 
+def _check(g: gates.GateResult, start: str) -> dict[str, object]:
+    return next(c for c in g.checks if str(c["check"]).startswith(start))
+
+
 def test_validation_gate_passes_and_fails() -> None:
     g = gates.validation_gate(_summary())
-    assert g.passed and g.score == 3.2 and g.metrics["trials_total"] == 900
-    assert len(g.checks) == 10
-    deep = gates.validation_gate(_summary(checks={"validation": {"max_drawdown": -31.0}}))
+    assert g.passed and g.tier == "index" and g.score == 3.2
+    assert g.metrics["trials_total"] == 900
+    assert len(g.checks) == 11
+    deep = gates.validation_gate(
+        _summary(checks={"validation": {"max_drawdown": -31.0, "trades_per_year": 12.0}})
+    )
     assert not deep.passed
-    assert deep.checks[-2]["passed"] is False
+    assert _check(deep, "Validation drawdown")["passed"] is False
     trial = gates.validation_gate(_summary(spec={"max_stocks": 40}))
     assert not trial.passed
     acc = [{"check": "x", "passed": None, "value": None}]
     assert not gates.validation_gate(_summary(acceptance=acc)).passed  # unknown = fail
+
+
+def test_drawdown_is_judged_against_the_index() -> None:
+    """In a crash the whole market goes through, the limit is the index's own drop plus a
+    margin; otherwise the owner's 25%."""
+    assert gates.drawdown_limit(None) == 25.0
+    assert gates.drawdown_limit(-12.0) == 25.0
+    assert gates.drawdown_limit(-34.0) == 39.0
+    val = {"max_drawdown": -31.0, "trades_per_year": 12.0, "bench_max_drawdown": -34.0}
+    g = gates.validation_gate(_summary(checks={"validation": val}))
+    assert g.passed and "-39%" in str(_check(g, "Validation drawdown")["check"])
+    worse = {**val, "max_drawdown": -40.5}
+    assert not gates.validation_gate(_summary(checks={"validation": worse})).passed
+
+
+def test_trading_pace_is_required() -> None:
+    val = {"max_drawdown": -18.0, "trades_per_year": 35.0}
+    g = gates.validation_gate(_summary(checks={"validation": val}))
+    assert not g.passed and _check(g, "Validation trades a year")["passed"] is False
+    # the optimizer's own pace check (when it had a limit) isn't repeated
+    acc = [
+        *_summary()["acceptance"],
+        {"check": "Validation trades a year at most 20 (low costs)", "passed": True, "value": 9},
+    ]  # type: ignore[misc]
+    g2 = gates.validation_gate(_summary(acceptance=acc))
+    assert sum("trades a year" in str(c["check"]) for c in g2.checks) == 1
+
+
+def test_a_clear_step_up_from_the_champion_passes_before_the_index_is_beaten() -> None:
+    acc = [{"check": f"c{i}", "passed": True, "value": 1} for i in range(4)]
+    acc += [{"check": c, "passed": False, "value": -0.5} for c in GOAL]
+    ck = {
+        "baseline": "champion",
+        "validation": {
+            "max_drawdown": -20.0,
+            "trades_per_year": 10.0,
+            "cagr": 11.6,
+            "sharpe": 0.56,
+        },
+        "current_validation": {"cagr": 5.2, "sharpe": 0.3},
+        "validation_costs2": {"cagr": 9.1},
+    }
+    g = gates.validation_gate(_summary(acceptance=acc, checks=ck))
+    assert g.passed and g.tier == "champion"
+    assert g.metrics["champion_cagr"] == 5.2
+    # not compared with the champion: the goal is needed
+    no = gates.validation_gate(_summary(acceptance=acc, checks={**ck, "baseline": "start"}))
+    assert not no.passed and no.tier is None
+    # too small a step
+    small = {**ck, "current_validation": {"cagr": 11.0, "sharpe": 0.3}}
+    assert not gates.validation_gate(_summary(acceptance=acc, checks=small)).passed
+    # costs doubled wipe out the gain
+    costly = {**ck, "validation_costs2": {"cagr": 4.0}}
+    assert not gates.validation_gate(_summary(acceptance=acc, checks=costly)).passed
+    # a required check still fails it
+    bad = [*acc[:3], {"check": "c3", "passed": False, "value": 0}, *acc[4:]]
+    assert not gates.validation_gate(_summary(acceptance=bad, checks=ck)).passed
 
 
 def test_cap_untested() -> None:
@@ -85,6 +159,15 @@ def test_paper_verdict_waits_promotes_rejects() -> None:
     assert lose.decision == "reject"
     crash = [(d, v * (0.6 if i > 20 else 1)) for i, (d, v) in enumerate(good[:40])]
     assert gates.paper_verdict(crash, champ, idx, 10, d0 + timedelta(days=200)).decision == "reject"
+    # better than the champion but not the index: still promoted, and said so
+    weak_idx = _series(d0, 100, 0.004)
+    step = gates.paper_verdict(good, champ, weak_idx, 10, d0 + timedelta(days=200))
+    assert step.decision == "promote" and "isn't beating the index" in step.reasons[0]
+    # a drop the index shared is judged against the index's drop
+    both = [(d, v * (0.7 if i > 20 else 1)) for i, (d, v) in enumerate(good)]
+    idx_crash = [(d, v * (0.66 if i > 20 else 1)) for i, (d, v) in enumerate(idx)]
+    v = gates.paper_verdict(both, champ, idx_crash, 10, d0 + timedelta(days=200))
+    assert v.decision != "reject" and v.metrics["index_drawdown_pct"] < -30
 
 
 def test_paper_verdict_retires_after_a_year_without_result() -> None:
@@ -123,6 +206,7 @@ def test_classic_recipes_switch_off_unnamed_groups() -> None:
     assert mom.category_weight("fundamental") == 0 and mom.category_weight("news") == 0
     assert mom.group("technical", "longmom").weight == 2.0
     assert mom.group("technical", "candles").weight == 0
+    assert all(cfg.horizon == "long_term" for _, cfg in plan.classic_recipes(base))
     assert all(g.key in mom.categories[g.category].groups for g in GROUPS)
     assert plan.classic_pick(base, 4)[0] == "Quality and value"
 

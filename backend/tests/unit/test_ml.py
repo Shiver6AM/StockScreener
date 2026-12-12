@@ -1,5 +1,6 @@
 """A3: machine-learning models in the scoring engine and the optimizer."""
 
+import json
 import math
 from datetime import date
 
@@ -16,7 +17,8 @@ from stockscreener.optimize.pipeline import run_offline
 from stockscreener.research.config import ResearchError, all_on
 from stockscreener.scoring.config import ModelConfig, swing_default, weighted
 from stockscreener.scoring.engine import readings, score
-from tests.ml_helpers import copied, fitted, ml_config
+from stockscreener.scoring.ml import MlModel, Tree
+from tests.ml_helpers import candidate_features, copied, fitted, ml_config
 from tests.optimize_helpers import big_world, context
 from tests.scoring_helpers import SEC, close_of, full_data
 
@@ -30,6 +32,34 @@ def test_copied_trees_predict_like_sklearn() -> None:
     # missing readings follow sklearn's missing-value branches
     blank = np.full((1, len(feats)), np.nan)
     assert m.predict(blank)[0] == pytest.approx(est.predict(blank)[0], abs=1e-12)
+
+
+def test_missing_only_splits_store_as_plain_json() -> None:
+    """scikit-learn gives a split that only separates missing readings an infinite threshold;
+    Postgres can't store infinity in JSON (Autopilot #6 failed saving such a model)."""
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
+    rng = np.random.default_rng(0)
+    x = np.round(rng.uniform(-1, 1, size=(3000, 3)), 4)
+    gone = rng.random(len(x)) < 0.3
+    x[gone, 0] = np.nan
+    y = np.where(gone, 1.0, 0.0) + rng.normal(0, 0.1, len(x))
+    est = HistGradientBoostingRegressor(max_iter=10, random_state=0).fit(x, y)
+    raw = [n["num_threshold"] for it in est._predictors for n in it[0].nodes if not n["is_leaf"]]
+    assert any(math.isinf(t) for t in raw)  # the case being tested
+    m = copied(est, candidate_features()[:3])
+    stored = json.dumps(m.model_dump(mode="json"), allow_nan=False)
+    again = MlModel.model_validate(json.loads(stored))
+    assert np.allclose(again.predict(x), est.predict(x), rtol=0, atol=1e-12)
+    with pytest.raises(ValueError):
+        Tree(
+            feature=[-1],
+            threshold=[math.nan],
+            missing_left=[False],
+            left=[0],
+            right=[0],
+            value=[0.0],
+        )
 
 
 def test_parts_add_up_to_the_prediction() -> None:

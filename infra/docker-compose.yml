@@ -34,6 +34,10 @@ x-backend: &backend
     REDDIT_USER_AGENT: "${REDDIT_USER_AGENT:-linux:stockscreener:0.1 (personal research tool)}"
     SOCIAL_MIN_MARKET_CAP_USD: ${SOCIAL_MIN_MARKET_CAP_USD:-300000000}
     AUTH_DISABLED: ${AUTH_DISABLED:-false}
+    REVIEW_GITHUB_REPO: ${REVIEW_GITHUB_REPO:-}
+    REVIEW_GITHUB_TOKEN: ${REVIEW_GITHUB_TOKEN:-}
+    REVIEW_GITHUB_BRANCH: ${REVIEW_GITHUB_BRANCH:-}
+    REVIEW_USER_ID: ${REVIEW_USER_ID:-1}
   depends_on:
     db:
       condition: service_healthy

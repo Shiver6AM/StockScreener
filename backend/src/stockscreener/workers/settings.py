@@ -13,6 +13,7 @@ from arq.connections import RedisSettings
 from stockscreener.config import get_settings
 from stockscreener.workers.jobs import (
     analyst_snapshots,
+    autopilot_review,
     autopilot_tick,
     backfill_security,
     backtest_job,
@@ -87,6 +88,7 @@ class WorkerSettings:
         evaluate_alerts,
         paper_trading,
         autopilot_tick,
+        autopilot_review,
         func(backtest_job, timeout=6 * 3600),
         func(research_job, timeout=12 * 3600),
         func(optimizer_job, timeout=24 * 3600),
@@ -123,6 +125,8 @@ class WorkerSettings:
         # back, clear of the jobs above), summaries
         cron(autopilot_tick, minute={10, 40}, timeout=1800),
         cron(autopilot_tick, weekday=5, hour=13, minute=5, timeout=1800),
+        # Autopilot review file to the owner's private GitHub repo (off unless configured)
+        cron(autopilot_review, hour={6, 18}, minute=52, timeout=900),
         # Analyst/short-interest snapshots, after the scores (Yahoo, ~5 s per stock)
         cron(analyst_snapshots, weekday=WEEKDAYS, hour=22, minute=20, timeout=3 * 3600),
     ]

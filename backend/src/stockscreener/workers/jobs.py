@@ -461,6 +461,27 @@ async def score_universe_job(ctx: dict[str, Any]) -> dict[str, Any]:
     return job.details
 
 
+async def autopilot_review(ctx: dict[str, Any]) -> dict[str, Any]:
+    """Commit the compact Autopilot review file to the owner's private GitHub repository
+    (ADR 0021), when one is configured and something changed."""
+    from stockscreener.autopilot.review import publish
+    from stockscreener.providers.github import GitHubFiles
+
+    settings = get_settings()
+    async with track_job("autopilot_review") as job:
+        if not settings.review_github_repo or settings.review_github_token is None:
+            job.details["skipped"] = "REVIEW_GITHUB_REPO / REVIEW_GITHUB_TOKEN not set"
+            return job.details
+        files = GitHubFiles(
+            settings.review_github_repo,
+            settings.review_github_token.get_secret_value(),
+            settings.review_github_branch or None,
+        )
+        async with get_sessionmaker()() as db:
+            job.details["result"] = await publish(db, settings.review_user_id, files)
+    return job.details
+
+
 async def paper_trading(ctx: dict[str, Any]) -> dict[str, Any]:
     """Bring every paper account up to date: fills, stops, dividends, model decisions."""
     from stockscreener.paper.service import run_paper

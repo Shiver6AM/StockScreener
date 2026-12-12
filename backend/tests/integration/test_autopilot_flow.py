@@ -3,6 +3,7 @@ its paper account; a tick starts an experiment; a finished optimizer run goes th
 backtest gate into paper trading; a paper record that beats the champion and the index is
 promoted as a new champion version; a failing run is rejected; summaries are queued."""
 
+import json
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
@@ -237,6 +238,11 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     assert ex["digest"]["check_failures"]
     assert ex["optimizer_runs"] and ex["log"]
     assert "discord.com/api/webhooks" not in r.text and "password" not in r.text.lower()
+    # the compact review file (ADR 0021) built from a real export: plain JSON, much smaller
+    from stockscreener.autopilot.review import compact_review
+
+    rv = json.dumps(compact_review(ex), allow_nan=False)
+    assert len(rv) < len(r.text) and "discord.com/api/webhooks" not in rv
     r = await client.put(
         "/autopilot/settings", headers=h, json={"enabled": True, "start_profile_id": 99999}
     )

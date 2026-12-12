@@ -401,5 +401,11 @@ def autopilot_export(
     typer.echo(f"Wrote {out} ({Path(out).stat().st_size // 1024} KB)")
 
 
+@autopilot_app.command("publish-review")
+def autopilot_publish_review() -> None:
+    """Commit the compact review file to the private GitHub repo now (REVIEW_GITHUB_*)."""
+    _run_job("autopilot_review")
+
+
 if __name__ == "__main__":
     app()

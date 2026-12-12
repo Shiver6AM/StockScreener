@@ -17,9 +17,13 @@ import math
 from collections.abc import Mapping, Sequence
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, field_validator, model_validator
 
 LEAF = -1
+# scikit-learn marks a split that only separates missing readings with an infinite
+# threshold; JSON (and Postgres) can't store infinity, and every real reading is far below
+# this, so it behaves the same.
+BIG = 1e300
 
 
 class Tree(BaseModel):
@@ -35,6 +39,20 @@ class Tree(BaseModel):
     left: list[int]
     right: list[int]
     value: list[float]
+
+    @field_validator("threshold")
+    @classmethod
+    def _finite_threshold(cls, v: list[float]) -> list[float]:
+        if any(math.isnan(x) for x in v):
+            raise ValueError("tree threshold is NaN")
+        return [x if math.isfinite(x) else math.copysign(BIG, x) for x in v]
+
+    @field_validator("value")
+    @classmethod
+    def _finite_value(cls, v: list[float]) -> list[float]:
+        if not all(math.isfinite(x) for x in v):
+            raise ValueError("tree values must be finite")
+        return v
 
     @model_validator(mode="after")
     def _check(self) -> "Tree":

@@ -33,6 +33,7 @@ class SummaryData:
     running: str | None = None
     readiness: Sequence[dict[str, Any]] = ()
     weights: Sequence[str] = field(default_factory=list)
+    progress: Sequence[str] = field(default_factory=list)  # autopilot/progress.summary_lines
 
 
 def _pct(v: float | None) -> str:
@@ -77,6 +78,8 @@ def build(d: SummaryData) -> tuple[str, str]:
         done = sum(1 for r in d.readiness if r.get("passed") is True)
         lines = [f"{'✅' if r.get('passed') else '⬜'} {r['check']}" for r in d.readiness]
         blocks.append(f"**Ready for real money? {done}/{len(d.readiness)}**\n" + "\n".join(lines))
+    if d.period != "daily" and d.progress:
+        blocks.append("**Is it working?**\n" + "\n".join(d.progress))
     if d.period == "monthly" and d.weights:
         blocks.append("**How the champion weighs things**\n" + "\n".join(d.weights))
     return title, "\n\n".join(blocks)

@@ -363,6 +363,7 @@ async def build_export(
         "trials_total": await count_trials(db, user_id),
         "data": {"latest_price_date": last_price.isoformat() if last_price else None},
         "digest": digest(cand_out),
+        "progress": await ap.progress_report(db, st, now),
         "champion": champion,
         "candidates": cand_out,
         "running": overview.get("running"),

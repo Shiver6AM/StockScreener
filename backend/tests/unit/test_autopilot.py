@@ -188,12 +188,14 @@ def test_readiness() -> None:
 def test_next_experiment_rotates_and_respects_weeknights() -> None:
     weeknight = datetime(2026, 12, 8, 23, 40, tzinfo=TORONTO)  # Tuesday
     weekend = datetime(2026, 12, 12, 13, 5, tzinfo=TORONTO)  # Saturday
-    assert plan.next_experiment([], weeknight) == plan.Experiment("tweak", "quick", False)
+    # every run is full, with indicator settings
+    assert plan.next_experiment([], weeknight) == plan.Experiment("tweak", "full", True)
     assert plan.next_experiment(["tweak"], weeknight).source == "fresh"
     assert plan.next_experiment(["tweak", "fresh"], weeknight).source == "ml"
     assert plan.next_experiment(["fresh", "ml"], weeknight).source == "classic"  # no research
     e = plan.next_experiment(["tweak", "fresh", "ml"], weekend)
     assert e == plan.Experiment("research", "full", True)
+    assert plan.next_experiment(["tweak", "fresh", "ml"], weeknight).source == "classic"
     assert plan.next_experiment(["classic"], weeknight).source == "tweak"
     assert plan.is_weekend(datetime(2026, 12, 11, 19, 0, tzinfo=TORONTO))  # Friday evening
 
@@ -264,3 +266,20 @@ def test_explain_a_machine_learning_model() -> None:
     assert w["signals"] and w["switched_on"] == len(cfg.ml.features)  # type: ignore[union-attr]
     text = " ".join(explain.sentences(cfg))
     assert "machine-learning" in text and "Buy at" in text
+
+
+def test_runs_fit_between_the_apps_own_jobs() -> None:
+    tue_morning = datetime(2026, 12, 8, 9, 0, tzinfo=TORONTO)
+    assert plan.fits(tue_morning, 180)  # done by noon
+    assert not plan.fits(tue_morning, 8 * 60 + 30)  # would run into the 17:00 jobs
+    assert not plan.fits(datetime(2026, 12, 8, 19, 0, tzinfo=TORONTO), 60)  # inside
+    late = datetime(2026, 12, 8, 23, 35, tzinfo=TORONTO)
+    assert plan.fits(late, 300)  # overnight, after the chain
+    sat = datetime(2026, 12, 12, 9, 0, tzinfo=TORONTO)
+    assert plan.fits(sat, 120) and not plan.fits(sat, 180)  # Saturday scoring at 11:15
+    sun = datetime(2026, 12, 13, 8, 0, tzinfo=TORONTO)
+    assert not plan.fits(sun, 180)  # Sunday index-history rebuild at 10:45
+    fri_night = datetime(2026, 12, 11, 23, 59, 30, tzinfo=TORONTO)
+    assert plan.fits(fri_night, 600)  # into Saturday morning, before 11:15
+    assert plan.expected_minutes([]) == pytest.approx(180 * plan.RUN_MARGIN)
+    assert plan.expected_minutes([100, 140, 120]) == pytest.approx(120 * plan.RUN_MARGIN)

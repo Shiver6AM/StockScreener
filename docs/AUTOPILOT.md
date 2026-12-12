@@ -132,15 +132,54 @@ News and social have no history, so backtests can't test them, and the optimizer
 
 ### Compute schedule
 
-The server has 4 OCPU and 24 GB. Only one optimizer run and one research run go at a time.
+The server has 4 OCPU and 24 GB. Experiments run on the server's own processors and use
+no internet traffic (they read prices already in the database), so the free plan's network
+allowance isn't touched. One experiment runs at a time.
 
-| When (Toronto) | What |
-|---|---|
-| Weeknights, after paper trading | Move candidates through the gates. Start one **quick** optimizer run (deep search) if none is running. |
-| Friday night to Sunday | Start one **full** run (deep search plus indicator settings), or a research run followed by its optimizer run. |
-| Daily 07:30, Saturday, first of the month | Daily, weekly and monthly summaries. |
+- **Back to back** (ADR 0020). Every half hour (and right after a run finishes) Autopilot
+  starts the next experiment if nothing is running and it will finish before the app's own
+  heavy jobs. Those protected windows, in Toronto time, are:
+  - weekdays 17:00–23:30 (prices, signals, scores, paper trading, alerts);
+  - Saturday 11:15–13:45 (scoring and paper trading);
+  - Sunday 10:45–15:30 (index-history rebuild).
+
+  How long a run will take is the median of the last five, plus 15%.
+- **Every run is full**: deep search plus indicator settings. That is about 2–2.5 hours, so
+  roughly 6–8 experiments a day.
+  - Research runs (and their optimizer runs) are still weekend-only.
+- **Guards**:
+  - at most 12 experiments a day;
+  - after three failed runs in a row, a 6-hour pause;
+  - the worker processes of long runs run at lower CPU priority, so pages and the nightly
+    jobs stay quick.
+- **Summaries**: daily at 07:30, weekly on Saturday, monthly on the first of the month.
 
 Runs the owner starts by hand still work. If one of those is running, Autopilot waits.
+
+More experiments also raise the bar: the deflated Sharpe check counts every trial ever run.
+
+### Is it working? (progress checks)
+
+`autopilot/progress.py` reads every challenger and run the way a reviewer would, every
+half hour. Each finding is ok, watch or problem:
+
+| Check | Problem when |
+|---|---|
+| Getting closer to the index (best validation result over time, the champion's gap) | no better in the last 14 days after 30+ experiments |
+| Challengers getting through the checks (plus the most common reasons) | none of the last 30 passed |
+| Weights settling (share of the score that changes hands between fine-tuning runs) | 30% or more on average |
+| Backtests holding on unseen years (design minus validation excess return) | 8 points a year or more |
+| A broad mix of signals (groups with at least 1% of the score) | watch below half |
+| The champion on paper against the index (after 63 sessions) | 5 points or more behind |
+| Experiments running (finished in the last 7 days, failures) | nothing for 30 hours, or half of the last 10 failed |
+| The checks look sane (random portfolios' median Sharpe) | below −1 |
+
+Where the results show up:
+- **Autopilot page**: "Is it working?", with a verdict, each finding, and a chart of the best
+  result over time.
+- **Discord**: the weekly and monthly summaries include the list. Each problem is also sent
+  on its own, once a week.
+- **Elsewhere**: `GET /autopilot/progress`, and the review export (`progress`).
 
 ### Discord summaries
 

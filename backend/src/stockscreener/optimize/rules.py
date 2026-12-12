@@ -19,6 +19,7 @@ from stockscreener.backtest.metrics import summary
 from stockscreener.backtest.simulate import FxTable, SimSecurity, simulate
 from stockscreener.optimize.checks import sharpe
 from stockscreener.optimize.config import Rules
+from stockscreener.resources import background_priority
 from stockscreener.scoring.pit import FxObs
 
 AXIS_NAMES = ("positions", "rebalance", "stop", "max_hold")
@@ -136,6 +137,12 @@ def run_job(data: SimData, job: Job) -> Outcome:
 _DATA: SimData | None = None
 
 
+def _pool_init(data: SimData) -> None:
+    """A pool worker: lower priority (see resources.background_priority), then the data."""
+    background_priority()
+    _init(data)
+
+
 def _init(data: SimData) -> None:
     global _DATA
     _DATA = data
@@ -157,7 +164,7 @@ class Runner:
             self.ex = ProcessPoolExecutor(
                 max_workers=workers,
                 mp_context=multiprocessing.get_context("spawn"),
-                initializer=_init,
+                initializer=_pool_init,
                 initargs=(data,),
             )
 

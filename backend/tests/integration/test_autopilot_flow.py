@@ -64,11 +64,15 @@ def _suggested() -> dict[str, Any]:
     return cfg.model_dump(mode="json")
 
 
-async def _finish(db: AsyncSession, run_id: int, summary: dict[str, Any]) -> None:
+async def _finish(
+    db: AsyncSession, run_id: int, summary: dict[str, Any], at: datetime = TUE
+) -> None:
     run = await db.get(OptimizerRun, run_id)
     assert run is not None
     run.status = "done"
     run.summary = summary
+    run.started_at = at - timedelta(hours=2)
+    run.finished_at = at
     run.suggested_config = _suggested()
     run.strategy = {"max_positions": 8, "rebalance_every": 5, "stop_loss_pct": 12.0}
     await db.commit()
@@ -97,13 +101,13 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     # the starting model (Swing: news .30 + social .10) has its untested weight capped
     assert v1.config["categories"]["news"]["weight"] < 0.30  # type: ignore[index]
 
-    # first night: a quick deep "tweak" run starts; a daily summary is queued
+    # first night: a full deep "tweak" run starts; a daily summary is queued
     q = Queue()
     res = await service.tick(db, uid, TUE, q)
     assert res["started"] is not None and q.jobs[0][0] == "optimizer_job"
     run = await db.get(OptimizerRun, q.jobs[0][1])
     assert run is not None
-    assert run.spec["deep"] is True and run.spec["size"] == "quick"
+    assert run.spec["deep"] is True and run.spec["size"] == "full"
     assert run.spec["validation_end"] == 2023  # the holdout years are never used
     # judged against the champion and its rules, at a low trading pace, with its own seed
     assert run.spec["champion"] is not None and run.spec["champion_strategy"] is not None
@@ -114,8 +118,8 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     assert res2["started"] is None and res2["summaries"] == [] and len(q.jobs) == 1
 
     # the run passes every check: validated, then straight into a free paper slot
-    await _finish(db, run.id, _passing_summary())
     wed = TUE + timedelta(days=1)
+    await _finish(db, run.id, _passing_summary(), wed - timedelta(hours=1))
     res3 = await service.tick(db, uid, wed, q)
     assert res3["moved"] == {"validated": 1, "paper_started": 1}
     c1 = await db.scalar(select(AutopilotCandidate).where(AutopilotCandidate.source == "tweak"))
@@ -136,7 +140,7 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     # the fresh run fails its checks: rejected with the reasons
     bad = _passing_summary()
     bad["acceptance"][5]["passed"] = False
-    await _finish(db, fresh_run.id, bad)
+    await _finish(db, fresh_run.id, bad, wed + timedelta(hours=20))
 
     # 70 sessions of paper: the challenger beats the champion and the index
     d0 = date(2026, 9, 1)
@@ -199,7 +203,7 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     n = await db.scalar(
         select(func.count()).select_from(AlertEvent).where(AlertEvent.kind == "autopilot")
     )
-    assert n == 3  # one daily summary per night
+    assert n == 3  # one daily summary per night (and no progress problem to report)
 
     # the API shows the champion, why it is trusted, and the leaderboard
     t = (
@@ -213,6 +217,10 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     assert body["champion"]["promoted_from"]["id"] == c1_id
     assert body["champion"]["sentences"][0].startswith("Score made of")
     assert len(body["champion"]["readiness"]) == 4
+    # is it working? a verdict and each finding, on the page and on its own
+    assert body["progress"]["verdict"] and len(body["progress"]["findings"]) == 8
+    pr = (await client.get("/autopilot/progress", headers=h)).json()
+    assert {f["key"] for f in pr["findings"]} >= {"goal", "passing", "running", "sanity"}
     assert {c["status"] for c in body["candidates"]} >= {"promoted", "rejected"}
     assert body["disclaimer"].startswith("Personal research tool")
     # the review export: everything in one file, nothing secret

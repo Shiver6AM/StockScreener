@@ -67,6 +67,46 @@ def gate_lines(gates: list[dict[str, Any]]) -> list[str]:
     return out
 
 
+PROGRESS_ICON = {"ok": "✅", "watch": "👀", "problem": "⚠️"}
+
+
+def progress_lines(p: dict[str, Any]) -> list[str]:
+    """Each progress finding as a line: icon, title, detail."""
+    return [
+        f"{PROGRESS_ICON.get(f.get('status', ''), '•')} **{f['title']}**: {f['detail']}"
+        for f in p.get("findings") or []
+    ]
+
+
+def _progress(p: dict[str, Any] | None) -> None:
+    st.subheader("Is it working?")
+    if not p:
+        st.caption("Nothing to judge yet.")
+        return
+    show = {"ok": st.success, "watch": st.info, "problem": st.warning}.get(
+        str(p.get("status")), st.info
+    )
+    show(p.get("verdict") or "")
+    for line in progress_lines(p):
+        st.markdown(line)
+    trend = p.get("best_over_time") or []
+    if len(trend) > 1:
+        import pandas as pd
+
+        df = pd.DataFrame(
+            {
+                "date": [pd.Timestamp(t["at"]) for t in trend],
+                "best vs index (%/yr)": [t["best"] for t in trend],
+            }
+        ).set_index("date")
+        st.caption("Best challenger so far against the index, on years the search never saw")
+        st.line_chart(df)
+    st.caption(
+        "Checked automatically every half hour; a problem is also sent to Discord (once a week "
+        "for each). Weekly and monthly summaries include this list."
+    )
+
+
 def strategy_words(s: dict[str, Any] | None) -> str:
     if not s:
         return "—"
@@ -323,12 +363,14 @@ def autopilot_page() -> None:
             st.rerun()
         c2.caption(
             f"Last step: {_when(s['last_tick_at']) or 'not yet'} · "
-            "runs every night after paper trading"
+            "experiments run back to back, pausing for the evening data jobs"
         )
     for r in data.get("running") or []:
         st.progress(
             r.get("progress") or 0.0, text=f"Running: {r['name']} · {r.get('stage') or r['status']}"
         )
+    if s["enabled"] or data.get("candidates"):
+        _progress(data.get("progress"))
     if data.get("champion"):
         _champion(data["champion"], data)
     elif s["enabled"]:

@@ -527,12 +527,22 @@ async def backtest_job(ctx: dict[str, Any], run_id: int) -> None:
         await execute(db, run_id)
 
 
+async def _next_experiment(ctx: dict[str, Any]) -> None:
+    """A finished run frees the machine: let Autopilot start its next experiment now rather
+    than at the next scheduled tick."""
+    try:
+        await ctx["redis"].enqueue_job("autopilot_tick")
+    except Exception:  # the cron tick picks it up anyway
+        log.warning("couldn't queue autopilot_tick", exc_info=True)
+
+
 async def research_job(ctx: dict[str, Any], run_id: int) -> None:
     """Run one research run (queued from the Research page)."""
     from stockscreener.research.service import execute
 
     async with get_sessionmaker()() as db:
         await execute(db, run_id)
+    await _next_experiment(ctx)
 
 
 async def optimizer_job(ctx: dict[str, Any], run_id: int) -> None:
@@ -541,3 +551,4 @@ async def optimizer_job(ctx: dict[str, Any], run_id: int) -> None:
 
     async with get_sessionmaker()() as db:
         await execute(db, run_id)
+    await _next_experiment(ctx)

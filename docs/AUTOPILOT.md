@@ -181,6 +181,50 @@ Where the results show up:
   on its own, once a week.
 - **Elsewhere**: `GET /autopilot/progress`, and the review export (`progress`).
 
+### Automatic review (second opinion)
+
+The app's own checks above run all the time. On top of them, a scheduled Claude session can
+read Autopilot's results and comment, like a person reviewing the export (ADR 0021).
+
+**How it works**
+1. Twice a day (06:52 and 18:52 Toronto), job `autopilot_review` builds a compact review
+   file (`autopilot/review.py`, about 75 KB instead of the export's ~700 KB). If anything
+   changed, it commits the file as `autopilot/latest.json` to the owner's **private** review
+   repository. It refuses a public repository, because this repository (StockScreener) is
+   public.
+2. A scheduled Claude session (once a day) reads that file and follows the instructions
+   below.
+
+**Setup (owner, once)**
+1. On GitHub, create an empty **private** repository, for example `stockscreener-review`.
+2. Create a fine-grained personal access token: only that repository, permission
+   "Contents: read and write", with an expiry date.
+3. In the server's `.env`, set `REVIEW_GITHUB_REPO=owner/stockscreener-review` and
+   `REVIEW_GITHUB_TOKEN=...`. Then restart: `docker compose -f infra/docker-compose.yml --env-file .env up -d`.
+4. Check it: `docker compose -f infra/docker-compose.yml --env-file .env exec worker stockscreener autopilot publish-review`.
+
+**Reviewer instructions** (what the scheduled session does)
+1. Read `autopilot/latest.json` from the review repository. If it is missing, stop without
+   posting anything.
+2. Compare it with the file as of the last review (git history of that file). Also read
+   the last comments on the issue "Autopilot reviews" in the review repository.
+3. If nothing meaningful changed since the last review (no experiment finished, no new
+   problem), stop without posting anything.
+4. Otherwise judge against the owner's goal:
+   - beat the index after costs, at a realistic pace (at most about 20 round trips a year);
+   - drawdowns the owner can live with;
+   - a broad mix of signals;
+   - steady, not jumpy, weights;
+   - and check that the machinery works (failures, stuck runs, checks that look broken).
+5. Post **one short comment** (plain language, at most about 15 lines) on the issue
+   "Autopilot reviews" in the review repository. Create the issue if it doesn't exist. Say
+   what got better or worse since last time, whether it is on track, and anything the owner
+   should do.
+6. A clear bug in StockScreener with a small, safe fix: open a pull request on StockScreener
+   with tests, and **never merge it**. Link it in the comment. StockScreener is public, so
+   the pull request must not quote review data (weights, cash, trades, results); describe
+   the bug in general terms. Never loosen a gate or threshold just so challengers pass.
+
 ### Discord summaries
 
 These use `alert_events`, kind `autopilot`, one per period, through the same delivery rules

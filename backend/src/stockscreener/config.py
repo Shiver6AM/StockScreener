@@ -33,6 +33,14 @@ class Settings(BaseSettings):
     # Optional: Discord webhook for admin/system warnings (blank = disabled)
     discord_admin_webhook_url: SecretStr | None = None
 
+    # Autopilot review file (ADR 0021): committed to this PRIVATE GitHub repository
+    # (owner/name) twice a day, for a scheduled reviewer. Fine-grained token limited to that
+    # repository, "Contents: read and write". Blank = off. Never point it at a public repo.
+    review_github_repo: str = ""
+    review_github_token: SecretStr | None = None
+    review_github_branch: str = ""  # blank = the repository's default branch
+    review_user_id: int = 1  # whose Autopilot
+
     # Market data
     tiingo_api_key: SecretStr | None = None  # optional; prices of former index members (R7)
     # Also use Tiingo as the main source of daily US prices. Its free tier can't serve the

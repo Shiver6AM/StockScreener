@@ -50,7 +50,7 @@ def _candidate(c: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _run(r: Mapping[str, Any]) -> dict[str, Any]:
-    spec = {k: v for k, v in (r.get("spec") or {}).items() if k != "champion"}
+    spec = {k: v for k, v in (r.get("spec") or {}).items() if k not in ("champion", "memory")}
     summary = r.get("summary") or {}
     deep = summary.get("deep") if isinstance(summary, Mapping) else None
     out: dict[str, Any] = {
@@ -63,6 +63,7 @@ def _run(r: Mapping[str, Any]) -> dict[str, Any]:
         kept: dict[str, Any] = {k: summary[k] for k in SUMMARY_KEYS if k in summary}
         if isinstance(deep, Mapping):
             kept["deep_walk_forward"] = deep.get("walk_forward")
+            kept["deep_recalled"] = deep.get("recalled")
         out["summary"] = kept
     return out
 

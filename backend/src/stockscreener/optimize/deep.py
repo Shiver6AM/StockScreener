@@ -13,6 +13,12 @@ Explore widely, choose carefully:
 5. Walk-forward: how the "pick the best" procedure did on each design year it hadn't seen,
    against the current model (only the unguided points, so later years can't leak in).
 
+Search memory (ADR 0022): with `memory`, the best weightings of earlier runs on the same data
+become extra starting points for the guided search, and the knobs that mattered before are
+tried first (guided sweeps) and paired. They are guided points: never part of the
+walk-forward, whose "pick the best from earlier years" must use unguided points only. The
+run passes its own best weightings and knob ranges on (`memory` in the result).
+
 Every point is judged by its composite's IC on the design years (validation IC is reported
 for a few points, never used to choose). The chosen weighting then goes through the
 optimizer's usual rules search and checks, which count every point tried here.
@@ -36,6 +42,7 @@ from stockscreener.optimize.fast import (
     _groups,
     point_of,
 )
+from stockscreener.optimize.memory import REMEMBER, SearchMemory, pack
 from stockscreener.optimize.report import changes_order
 from stockscreener.research.config import Splits
 from stockscreener.research.stats import MIN_STOCKS
@@ -51,6 +58,7 @@ WF_MIN_T = 1.0  # the walk-forward must favour the search at least this clearly
 WF_MIN_YEARS = 4  # design years before the first walk-forward test year
 PAIR_KNOBS = 4  # pairs among this many most influential knobs
 SEED = 7
+MEMORY_STARTS = 2  # extra guided searches, from the best remembered weightings
 
 
 @dataclass(frozen=True)
@@ -284,6 +292,17 @@ def wf_supports(wf: dict[str, Any] | None) -> tuple[bool, str]:
     return True, ""
 
 
+def recall(p: dict[str, float], ks: list[Knob], base: Point) -> Point:
+    """A remembered weighting on this run's knobs: each value snapped to the knob's grid;
+    knobs it doesn't know keep the current model's value."""
+    out = dict(base)
+    for kn in ks:
+        if kn.key in p:
+            v = float(p[kn.key])
+            out[kn.key] = min(kn.grid, key=lambda g: (abs(g - v), g))
+    return out
+
+
 def _changes(p: Point, base: Point, ks: list[Knob]) -> list[dict[str, Any]]:
     return [
         {
@@ -367,6 +386,7 @@ def run(
     size: str,
     progress: Progress | None = None,
     seed: int = SEED,
+    memory: SearchMemory | None = None,
 ) -> dict[str, Any]:
     """rows: pass 1's sample rows with the captured readings (fast.capture) and `target`."""
     eff = EFFORT.get(size, EFFORT["full"])
@@ -428,16 +448,31 @@ def run(
         if i % 50 == 0:
             prog(0.15 + 0.3 * i / eff.random, f"Deep search: random points {i}/{eff.random}")
     starts = sorted(unguided, key=s.design, reverse=True)[: eff.starts]
-    for si, p in enumerate(starts):
+    # earlier runs' best weightings (search memory), adapted to this run's knobs
+    prior = memory.influence if memory is not None else {}
+    recalled = [recall(m.point, ks, base) for m in (memory.points if memory else [])]
+    mem_starts = [
+        p
+        for p in sorted(recalled, key=s.design, reverse=True)
+        if s.key(p) not in {s.key(q) for q in starts}
+    ][:MEMORY_STARTS]
+    # knobs that mattered (here, one at a time, and in earlier runs) are swept first
+    weight = {x["knob"]: float(x["range"] or 0) + prior.get(x["knob"], 0.0) for x in sens}
+    order = sorted(ks, key=lambda kn: -weight.get(kn.key, 0.0))
+    all_starts = [*starts, *mem_starts]
+    for si, p in enumerate(all_starts):
         cur = dict(p)
         for _ in range(eff.sweeps):
-            for kn in ks:
+            for kn in order:
                 cur = max((_with(cur, kn.key, v) for v in kn.grid), key=s.design)
-        prog(0.45 + 0.3 * (si + 1) / len(starts), f"Deep search: guided {si + 1}/{len(starts)}")
+        prog(
+            0.45 + 0.3 * (si + 1) / len(all_starts),
+            f"Deep search: guided {si + 1}/{len(all_starts)}",
+        )
 
-    # 3. pairs among the most influential knobs
+    # 3. pairs among the most influential knobs (this run and earlier ones)
     ranked: list[dict[str, Any]] = sorted(
-        (x for x in sens if x["range"]), key=lambda x: -float(x["range"])
+        (x for x in sens if weight.get(x["knob"])), key=lambda x: -weight[x["knob"]]
     )[:PAIR_KNOBS]
     by_key = {k.key: k for k in ks}
     pairs = []
@@ -469,7 +504,7 @@ def run(
         prog(0.8 + 0.15 * (i + 1) / len(best), f"Deep search: plateau {i + 1}/{len(best)}")
     peak = max(best, key=lambda p: plateau[s.key(p)])
     chosen = settle(shrink(peak, base, ks), base)
-    wf = walk_forward(unguided, s, base)
+    wf = walk_forward(unguided, s, base)  # unguided only: never the remembered points
     supported, why_not = wf_supports(wf)
     prog(1.0, "Deep search: done")
 
@@ -506,4 +541,17 @@ def run(
         "evaluated": len(s.cache),
         "knob_count": len(ks),
         "point": chosen,
+        # passed on to later runs: design-year numbers only
+        "memory": {
+            **pack([(p, s.design(p), plateau[s.key(p)]) for p in best[:REMEMBER]]),
+            "influence": {str(x["knob"]): x["range"] for x in sens if x["range"] is not None},
+        },
+        "recalled": {
+            "runs": list(memory.runs) if memory else [],
+            "points": len(recalled),
+            "starts": len(mem_starts),
+            "best_recalled_ic": _r(max((s.design(p) for p in recalled), default=None)),
+            "best_random_ic": _r(s.design(starts[0])) if starts else None,
+            "peak_recalled": any(s.key(peak) == s.key(p) for p in recalled),
+        },
     }

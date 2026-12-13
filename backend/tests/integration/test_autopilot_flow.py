@@ -27,6 +27,7 @@ from stockscreener.db.models import (
     PriceBar,
     Security,
 )
+from stockscreener.optimize.memory import pack
 from stockscreener.scoring.config import swing_default
 from stockscreener.scoring.pit import TORONTO
 from stockscreener.scoring.service import ensure_default_profiles
@@ -47,15 +48,23 @@ def _passing_summary() -> dict[str, Any]:
     return {
         "acceptance": [{"check": f"check {i}", "passed": True, "value": 1.0} for i in range(8)],
         "checks": {
+            "trials": 120,  # trading-rule trials, counted by later runs' deflated Sharpe
             "validation": {
                 "max_drawdown": -15.0,
                 "excess_cagr": 2.5,
                 "sharpe": 1.0,
                 "trades_per_year": 8.0,
-            }
+            },
         },
         "spec": {"max_stocks": None},
         "trials_total": 500,
+        # the deep search's memory, passed on to later runs (ADR 0022)
+        "deep": {
+            "memory": {
+                **pack([({"split": 0.6, "technical:trend": 2.0}, 0.05, 0.045)]),
+                "influence": {"split": 0.01},
+            }
+        },
     }
 
 
@@ -137,6 +146,11 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     assert fresh_run is not None
     groups = fresh_run.model_config_snapshot["categories"]["technical"]["groups"]  # type: ignore[index]
     assert all(g["weight"] == 1.0 for g in groups.values())
+    # it builds on the first run: its best weightings, and its trials counted (ADR 0022)
+    assert fresh_run.spec["prior_trials"] == 120
+    mem = fresh_run.spec["memory"]
+    assert mem["runs"] == [run.id] and mem["points"][0]["point"]["technical:trend"] == 2.0
+    assert mem["influence"] == {"split": 0.01}
 
     # the fresh run fails its checks: rejected with the reasons
     bad = _passing_summary()

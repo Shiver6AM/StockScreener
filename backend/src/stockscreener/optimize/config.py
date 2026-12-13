@@ -7,6 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from stockscreener.backtest.config import StrategyConfig, default_strategy
+from stockscreener.optimize.memory import SearchMemory
 from stockscreener.research.config import HORIZONS, MAIN_HORIZON, ResearchSpec
 from stockscreener.scoring.config import ModelConfig
 
@@ -51,6 +52,12 @@ class OptimizerSpec(BaseModel):
     max_trades_per_year: float | None = Field(default=None, ge=1, le=1000)
     # the deep search's random points (Autopilot varies it so no two runs are the same)
     seed: int = Field(default=7, ge=0)
+    # Autopilot's search memory (ADR 0022): the best weightings earlier runs on the same data
+    # found, and how much each knob moved results there (design years only)
+    memory: SearchMemory | None = None
+    # strategy backtests earlier runs compared on the same data: the deflated-Sharpe check
+    # counts them with this run's, so the bar for luck rises as the search tries more
+    prior_trials: int = Field(default=0, ge=0)
 
     @model_validator(mode="after")
     def _check(self) -> "OptimizerSpec":

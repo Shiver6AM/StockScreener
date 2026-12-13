@@ -884,8 +884,7 @@ against fundamental, and how fast old chart, candle, insider and earnings events
   adds.
 
 The chosen weighting then joins the other weightings ("Deep search") and goes through the
-same rules search and checks. Every weighting tried counts as a trial, so the deflated Sharpe
-gets stricter. Expect it to fail checks more often: that's the price of a big search, and the
+same rules search and checks. Every weighting tried counts toward the run's tries. Expect it to fail checks more often: that's the price of a big search, and the
 point of the checks. News isn't searched (it has no history).
 
 Also tick **Also try indicator settings** to search the indicators' own lengths and thresholds
@@ -1333,6 +1332,8 @@ while keeping them small and steady. Both are easy to understand and hard to ove
 If you try enough strategies, one will look great by luck. The *deflated Sharpe* asks how
 likely the winner's Sharpe ratio is to be real, given how many settings were tried and how
 uneven the returns were. Near 1 = probably real. Below 0.95 = it could easily be luck.
+Autopilot also counts the trading rules its earlier runs tried on the same history, so the bar
+rises as it searches more.
 
 <!-- term: pbo | title: Probability of backtest overfitting (PBO) | group: Research | covers: optimizer:pbo -->
 History is cut into pieces, and each setting is ranked on half of them. PBO counts how often

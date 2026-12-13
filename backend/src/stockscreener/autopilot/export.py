@@ -76,6 +76,13 @@ def compact_spec(spec: Mapping[str, Any] | None) -> dict[str, Any] | None:
     out = dict(spec)
     if isinstance(out.get("champion"), Mapping):
         out["champion"] = weights_of(out["champion"])
+    mem = out.get("memory")
+    if isinstance(mem, Mapping):  # the remembered weightings themselves are large
+        out["memory"] = {
+            "points": len(mem.get("points") or []),
+            "runs": mem.get("runs"),
+            "knobs_with_influence": len(mem.get("influence") or {}),
+        }
     return out
 
 

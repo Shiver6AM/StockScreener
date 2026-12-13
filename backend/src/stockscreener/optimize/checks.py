@@ -51,24 +51,28 @@ def _moments(r: np.ndarray) -> tuple[float, float]:
     return float((x**3).mean()) / sd**3, float((x**4).mean()) / sd**4
 
 
-def expected_max_sharpe(trial_sharpes: np.ndarray) -> float:
-    """The best (per-period) Sharpe that luck alone would give among this many trials."""
-    n = trial_sharpes.size
-    if n < 2:
+def expected_max_sharpe(trial_sharpes: np.ndarray, extra_trials: int = 0) -> float:
+    """The best (per-period) Sharpe that luck alone would give among this many trials, plus
+    `extra_trials` earlier ones on the same data (their spread taken to be like these)."""
+    n = trial_sharpes.size + max(0, extra_trials)
+    if trial_sharpes.size < 2:
         return 0.0
     sd = float(trial_sharpes.std(ddof=1))
     return sd * ((1 - EULER) * _N.inv_cdf(1 - 1 / n) + EULER * _N.inv_cdf(1 - 1 / (n * math.e)))
 
 
-def deflated_sharpe(r: np.ndarray, trial_sharpes: np.ndarray) -> float | None:
-    """r: the chosen strategy's daily returns; trial_sharpes: every trial's daily Sharpe."""
+def deflated_sharpe(
+    r: np.ndarray, trial_sharpes: np.ndarray, extra_trials: int = 0
+) -> float | None:
+    """r: the chosen strategy's daily returns; trial_sharpes: every trial's daily Sharpe;
+    extra_trials: earlier runs' trials on the same data (ADR 0022)."""
     r = r[np.isfinite(r)]
     sr = sharpe(r, annualize=False)
     if sr is None:
         return None
     t = r.size
     skew, kurt = _moments(r)
-    sr0 = expected_max_sharpe(trial_sharpes[np.isfinite(trial_sharpes)])
+    sr0 = expected_max_sharpe(trial_sharpes[np.isfinite(trial_sharpes)], extra_trials)
     denom = 1 - skew * sr + (kurt - 1) / 4 * sr**2
     if denom <= 0:
         return None

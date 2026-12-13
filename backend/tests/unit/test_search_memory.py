@@ -1,6 +1,7 @@
 """Search memory (ADR 0022): earlier runs' best weightings carried into the next deep
 search, and their trials counted by the deflated Sharpe."""
 
+import random
 from typing import Any
 
 import numpy as np
@@ -9,7 +10,7 @@ import pytest
 from stockscreener.optimize import memory
 from stockscreener.optimize.checks import deflated_sharpe, expected_max_sharpe
 from stockscreener.optimize.config import OptimizerSpec
-from stockscreener.optimize.deep import Knob, recall
+from stockscreener.optimize.deep import EFFORT, EXPLORE_FLOOR, Knob, nearby, recall, schedule
 from stockscreener.optimize.pipeline import run_offline
 from stockscreener.optimize.report import build_report, build_summary
 from stockscreener.research.report import MAX_SUMMARY_BYTES, size
@@ -75,6 +76,44 @@ def test_recall_snaps_to_this_runs_grid() -> None:
     assert recall({"a": 9.0, "b": 0.2}, ks, base) == {"a": 2.0, "b": 0.0}
 
 
+def _mem(runs: int) -> memory.SearchMemory:
+    return memory.SearchMemory(
+        points=[memory.Remembered(point={"a": 1.0}, design_ic=0.05, plateau_ic=0.04)],
+        runs=list(range(runs)),
+    )
+
+
+def test_broad_to_narrow_schedule() -> None:
+    eff = EFFORT["full"]
+    assert (
+        schedule(eff, None)
+        == schedule(eff, memory.SearchMemory())
+        == (schedule(eff, None).__class__(0.0, eff.random, 0, 0))
+    )
+    plans = [schedule(eff, _mem(n)) for n in (1, 5, 10, 40)]
+    assert [p.maturity for p in plans] == [0.1, 0.5, 1.0, 1.0]
+    assert all(p.random + p.local == eff.random for p in plans)
+    assert [p.local for p in plans] == sorted(p.local for p in plans)  # narrower over time
+    assert plans[-1].random == round(eff.random * EXPLORE_FLOOR)  # always some exploring
+    assert plans[0].memory_starts < plans[-1].memory_starts
+
+
+def test_nearby_moves_one_to_three_knobs_one_step() -> None:
+    ks = [Knob(k, k, "group", (0.0, 0.5, 1.0, 2.0), 1.0) for k in "abcde"]
+    centre = {k: 1.0 for k in "abcde"}
+    pts = nearby([centre], ks, {"a": 0.05}, 300, random.Random(1))  # noqa: S311
+    assert len(pts) == 300
+    moved = {k: 0 for k in "abcde"}
+    for p in pts:
+        diff = [k for k in p if p[k] != centre[k]]
+        assert len(diff) <= 3
+        for k in diff:
+            assert p[k] in (0.5, 2.0)  # one step either way
+            moved[k] += 1
+    assert moved["a"] > max(moved[k] for k in "bcde")  # the knob that mattered moves most
+    assert nearby([], ks, {}, 10, random.Random(1)) == []  # noqa: S311
+
+
 def test_earlier_trials_raise_the_bar_for_luck() -> None:
     rng = np.random.default_rng(1)
     trials = rng.normal(0.02, 0.01, 100)
@@ -128,6 +167,9 @@ def test_the_next_run_builds_on_it(first: dict[str, Any]) -> None:
     assert "error" not in res and "error" not in res["deep"]
     rc = res["deep"]["recalled"]
     assert rc["runs"] == [1] and rc["points"] == len(mem.points) and rc["starts"] >= 1
+    # one earlier run: a little of the random budget goes near its best weightings
+    assert rc["maturity"] == 0.1 and rc["local"] > 0
+    assert rc["random"] + rc["local"] == EFFORT["quick"].random
     # the remembered best is at least as good here (same data) as it was before
     assert rc["best_recalled_ic"] == pytest.approx(first["deep"]["memory"]["design_ic"][0], 1e-3)
     assert res["checks"]["prior_trials"] == first["checks"]["trials"]
@@ -135,14 +177,20 @@ def test_the_next_run_builds_on_it(first: dict[str, Any]) -> None:
     assert "Search memory" in report and "in earlier runs on the same data" in report
 
 
-def test_remembered_points_never_enter_the_walk_forward() -> None:
-    """The walk-forward picks from unguided points only, so the same seed gives the same
-    walk-forward with or without a memory."""
-    w = big_world()
-    plain = run_offline(context(w, swing_default(), _spec(seed=3)), w.inputs)
-    mem = memory.build([(1, plain["deep"])])
-    assert mem is not None
-    w = big_world()
-    again = run_offline(context(w, swing_default(), _spec(seed=3, memory=mem)), w.inputs)
-    assert again["deep"]["walk_forward"] == plain["deep"]["walk_forward"]
-    assert again["deep"]["recalled"]["points"] > 0
+def test_remembered_points_never_enter_the_walk_forward(first: dict[str, Any]) -> None:
+    """The walk-forward picks from unguided points only: two memories with the same number
+    of runs (so the same schedule) but different weightings give the same walk-forward."""
+    good = memory.build([(1, first["deep"])])
+    assert good is not None
+    other = memory.SearchMemory(
+        points=[memory.Remembered(point={"split": 0.1}, design_ic=0.0, plateau_ic=0.0)],
+        runs=[1],
+    )
+    out = []
+    for mem in (good, other):
+        w = big_world()
+        res = run_offline(context(w, swing_default(), _spec(seed=3, memory=mem)), w.inputs)
+        assert res["deep"]["recalled"]["local"] > 0
+        out.append(res["deep"])
+    assert out[0]["walk_forward"] == out[1]["walk_forward"]
+    assert out[0]["recalled"]["best_recalled_ic"] != out[1]["recalled"]["best_recalled_ic"]

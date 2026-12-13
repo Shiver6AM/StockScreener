@@ -577,6 +577,19 @@ full). Code: `optimize/fast.py` (captured readings and the fast composite), `opt
 (knobs, sensitivity, search, plateau + shrink, walk-forward), wired in
 `optimize/pipeline.run_deep`. Differences from the plan above:
 
+- **Search memory (ADR 0022, `optimize/memory.py`).** Each run's summary keeps its 5 best
+  weightings (design IC, plateau IC) and every knob's one-at-a-time IC range. Autopilot builds
+  a memory from the newest 10 such runs on the same data (`autopilot/service.search_history`)
+  and passes it in `OptimizerSpec.memory`. The deep search then:
+  - starts 2 to 5 extra guided searches from the remembered weightings;
+  - sweeps and pairs the knobs that mattered first;
+  - spends a growing share of the random budget near the remembered plateaus (`schedule`,
+    `nearby`: up to two thirds after 10 runs; a third always explores the whole grid).
+
+  All of these are guided points, kept out of the walk-forward. `OptimizerSpec.prior_trials`
+  (earlier runs' trading-rule trials on the same data) is added to the deflated Sharpe's trial
+  count.
+
 - The fast re-scoring is used only to *judge* weightings by IC. It is checked against
   `score()` on every run, and the chosen weighting is scored with `score()` before any
   simulation.

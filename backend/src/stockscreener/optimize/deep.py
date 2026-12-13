@@ -15,9 +15,12 @@ Explore widely, choose carefully:
 
 Search memory (ADR 0022): with `memory`, the best weightings of earlier runs on the same data
 become extra starting points for the guided search, and the knobs that mattered before are
-tried first (guided sweeps) and paired. They are guided points: never part of the
-walk-forward, whose "pick the best from earlier years" must use unguided points only. The
-run passes its own best weightings and knob ranges on (`memory` in the result).
+tried first (guided sweeps) and paired. Broad to narrow: the more earlier runs the memory
+holds, the more of the random budget goes to points near those weightings (`schedule`,
+`nearby`), never more than two thirds, so a third always explores the whole grid. All of
+these are guided points: never part of the walk-forward, whose "pick the best from earlier
+years" must use unguided points only. The run passes its own best weightings and knob ranges
+on (`memory` in the result).
 
 Every point is judged by its composite's IC on the design years (validation IC is reported
 for a few points, never used to choose). The chosen weighting then goes through the
@@ -59,6 +62,9 @@ WF_MIN_YEARS = 4  # design years before the first walk-forward test year
 PAIR_KNOBS = 4  # pairs among this many most influential knobs
 SEED = 7
 MEMORY_STARTS = 2  # extra guided searches, from the best remembered weightings
+MORE_STARTS = 3  # ... up to this many more once the memory is mature
+MATURE_RUNS = 10  # earlier runs before the search is as narrow as it gets
+EXPLORE_FLOOR = 1 / 3  # share of the random budget always spent exploring widely
 
 
 @dataclass(frozen=True)
@@ -72,6 +78,25 @@ class Effort:
 EFFORT = {"quick": Effort(400, 2, 1, 8), "full": Effort(2000, 5, 2, 15)}
 
 Progress = Callable[[float, str], None]
+
+
+@dataclass(frozen=True)
+class Schedule:
+    """Broad to narrow (ADR 0022): how a run splits its budget between random points over the
+    whole grid (exploring) and points near the plateaus earlier runs found (refining)."""
+
+    maturity: float  # 0 = no memory ... 1 = MATURE_RUNS earlier runs
+    random: int  # broad: random points anywhere
+    local: int  # narrow: a remembered weighting with one to three knobs one step away
+    memory_starts: int  # guided searches from remembered (or nearby) weightings
+
+
+def schedule(eff: Effort, memory: SearchMemory | None) -> Schedule:
+    if memory is None or not memory.points:
+        return Schedule(0.0, eff.random, 0, 0)
+    m = min(1.0, len(memory.runs) / MATURE_RUNS)
+    rnd = round(eff.random * (1 - (1 - EXPLORE_FLOOR) * m))
+    return Schedule(round(m, 2), rnd, eff.random - rnd, MEMORY_STARTS + round(MORE_STARTS * m))
 
 
 @dataclass(frozen=True)
@@ -292,6 +317,34 @@ def wf_supports(wf: dict[str, Any] | None) -> tuple[bool, str]:
     return True, ""
 
 
+def nearby(
+    centres: list[Point],
+    ks: list[Knob],
+    weight: dict[str, float],
+    n: int,
+    rnd: random.Random,
+) -> list[Point]:
+    """`n` points near `centres` (best first, picked more often): one to three knobs moved one
+    step on their grid, the knobs that mattered most moved most often."""
+    if not centres or n <= 0 or not ks:
+        return []
+    w = [weight.get(kn.key, 0.0) + 1e-4 for kn in ks]
+    out = []
+    for _ in range(n):
+        p = dict(centres[min(int(rnd.expovariate(1.0)), len(centres) - 1)])
+        picked: list[Knob] = []
+        while len(picked) < min(rnd.randint(1, 3), len(ks)):
+            kn = rnd.choices(ks, weights=w)[0]
+            if kn not in picked:
+                picked.append(kn)
+        for kn in picked:
+            j = min(range(len(kn.grid)), key=lambda i: abs(kn.grid[i] - p[kn.key]))
+            j = min(len(kn.grid) - 1, max(0, j + rnd.choice((-1, 1))))
+            p[kn.key] = kn.grid[j]
+        out.append(p)
+    return out
+
+
 def recall(p: dict[str, float], ks: list[Knob], base: Point) -> Point:
     """A remembered weighting on this run's knobs: each value snapped to the knob's grid;
     knobs it doesn't know keep the current model's value."""
@@ -440,25 +493,41 @@ def run(
         )
         prog(0.15 * (i + 1) / len(ks), f"Deep search: one knob at a time {i + 1}/{len(ks)}")
 
-    # 2. broad search: random points, then guided from the best
-    for i in range(eff.random):
+    # earlier runs' best weightings (search memory), adapted to this run's knobs, and the
+    # knobs that mattered (here, one at a time, and in earlier runs)
+    plan = schedule(eff, memory)
+    prior = memory.influence if memory is not None else {}
+    recalled = [recall(m.point, ks, base) for m in (memory.points if memory else [])]
+    weight = {x["knob"]: float(x["range"] or 0) + prior.get(x["knob"], 0.0) for x in sens}
+    order = sorted(ks, key=lambda kn: -weight.get(kn.key, 0.0))
+
+    # 2a. broad: random points anywhere (fewer as the memory matures, never under a third)
+    total = plan.random + plan.local
+    for i in range(plan.random):
         p = {kn.key: rnd.choice(kn.grid) for kn in ks}
         unguided.append(p)
         s(p)
         if i % 50 == 0:
-            prog(0.15 + 0.3 * i / eff.random, f"Deep search: random points {i}/{eff.random}")
+            prog(0.15 + 0.3 * i / total, f"Deep search: random points {i}/{plan.random}")
+    # 2b. narrow: near the remembered plateaus (the better ones more often), moving the knobs
+    # that mattered most often. Guided points: never part of the walk-forward.
+    local = nearby(sorted(recalled, key=s.design, reverse=True), order, weight, plan.local, rnd)
+    for i, p in enumerate(local):
+        s(p)
+        if i % 50 == 0:
+            prog(
+                0.15 + 0.3 * (plan.random + i) / total,
+                f"Deep search: near earlier best {i}/{plan.local}",
+            )
     starts = sorted(unguided, key=s.design, reverse=True)[: eff.starts]
-    # earlier runs' best weightings (search memory), adapted to this run's knobs
-    prior = memory.influence if memory is not None else {}
-    recalled = [recall(m.point, ks, base) for m in (memory.points if memory else [])]
-    mem_starts = [
-        p
-        for p in sorted(recalled, key=s.design, reverse=True)
-        if s.key(p) not in {s.key(q) for q in starts}
-    ][:MEMORY_STARTS]
-    # knobs that mattered (here, one at a time, and in earlier runs) are swept first
-    weight = {x["knob"]: float(x["range"] or 0) + prior.get(x["knob"], 0.0) for x in sens}
-    order = sorted(ks, key=lambda kn: -weight.get(kn.key, 0.0))
+    taken = {s.key(q) for q in starts}
+    mem_starts: list[Point] = []
+    for p in sorted([*recalled, *local], key=s.design, reverse=True):
+        if len(mem_starts) >= plan.memory_starts:
+            break
+        if s.key(p) not in taken:
+            mem_starts.append(p)
+            taken.add(s.key(p))
     all_starts = [*starts, *mem_starts]
     for si, p in enumerate(all_starts):
         cur = dict(p)
@@ -550,8 +619,12 @@ def run(
             "runs": list(memory.runs) if memory else [],
             "points": len(recalled),
             "starts": len(mem_starts),
+            "maturity": plan.maturity,
+            "random": plan.random,
+            "local": len(local),
             "best_recalled_ic": _r(max((s.design(p) for p in recalled), default=None)),
             "best_random_ic": _r(s.design(starts[0])) if starts else None,
             "peak_recalled": any(s.key(peak) == s.key(p) for p in recalled),
+            "best_local_ic": _r(max((s.design(p) for p in local), default=None)),
         },
     }

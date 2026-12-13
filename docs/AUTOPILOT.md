@@ -59,7 +59,19 @@ Every optimizer run Autopilot starts:
 - compares with the **champion** as it trades now (its model and its paper account's rules),
   not with the starting model under default rules;
 - may not choose trading rules that make more than 20 round trips a year on the design years;
-- uses its own random seed (the candidate's number), so no two runs search the same points.
+- uses its own random seed (the candidate's number), so no two runs search the same points;
+- builds on earlier runs on the same data (search memory, ADR 0022): it starts extra guided
+  searches from the best weightings earlier runs found, passed or rejected, and sweeps the
+  settings that mattered before first;
+- narrows over time: with each earlier run in the memory (up to 10), more of the random
+  search goes to points near those weightings and less to the whole grid. A third always
+  explores the whole grid;
+- counts earlier runs' trading-rule trials in the deflated-Sharpe check, so the bar for luck
+  rises as the search tries more.
+
+Only design-year results feed the memory. A validation result, a rejection or a near miss
+never steers a later search. If it did, the validation years would quietly become part of
+the search, and passing them would mean nothing.
 
 The deep search's weights are used only if the year-by-year (walk-forward) check backs them.
 They move only half way from the starting model, and every group keeps at least a quarter

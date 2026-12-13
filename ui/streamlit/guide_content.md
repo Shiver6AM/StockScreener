@@ -476,6 +476,11 @@ places a real order.
 5. **Steady steps**: a search moves the weights only half way toward what it found, only if
    it also held up year by year, and every group of signals keeps some weight. The model
    improves in steps instead of swinging from one extreme to another.
+6. **Broad to narrow**: each search remembers its best weightings and which settings mattered
+   most. Later searches start from them. As more searches finish, they spend more time near
+   those weightings and less on the whole range, always keeping a third for exploring. Only
+   results from the years being studied are remembered. Results from the test years never
+   steer a search, so the test stays fair.
 
 ### Watch out for
 - **Beating the index is hard**: most professional funds don't manage it over long periods.

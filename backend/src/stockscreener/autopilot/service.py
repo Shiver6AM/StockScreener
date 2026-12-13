@@ -440,7 +440,9 @@ def failed_list(gates: Sequence[Mapping[str, Any]]) -> list[str]:
     bad = [
         str(g["check"])
         for g in gates
-        if g.get("passed") is not True and (goal_ok or g.get("group") != "goal")
+        if g.get("passed") is not True
+        and g.get("group") != "info"  # shown, not deciding
+        and (goal_ok or g.get("group") != "goal")
     ]
     if not goal_ok:
         bad.append("Doesn't beat the index")

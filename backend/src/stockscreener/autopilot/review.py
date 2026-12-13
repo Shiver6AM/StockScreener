@@ -29,7 +29,15 @@ REVIEW_VERSION = 1
 RECENT = 8  # challengers kept in full
 RUNS = 4  # optimizer runs kept with their checks
 LOG = 40  # latest log entries
-SUMMARY_KEYS = ("checks", "acceptance", "design", "validation", "suggested_thresholds", "about")
+SUMMARY_KEYS = (
+    "checks",
+    "acceptance",
+    "design",
+    "validation",
+    "suggested_thresholds",
+    "about",
+    "judge",
+)
 PATH = "autopilot/latest.json"
 
 ABOUT = (

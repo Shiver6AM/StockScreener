@@ -39,6 +39,10 @@ GOAL_CHECKS = frozenset(
 )
 
 
+JUDGE_PREFIX = "Year by year"  # the walk-forward judge's checks (optimize/judge.py)
+RECENT_SLACK = 2.0  # with the judge: validation may trail the index by at most this (%/yr)
+
+
 @dataclass
 class GateResult:
     passed: bool
@@ -93,12 +97,35 @@ def validation_gate(summary: Mapping[str, Any]) -> GateResult:
     (overfitting checks, drawdown against the index's, trading pace, the whole list); then
     either every goal check (beats the index) or, when the run compared with the champion,
     every champion check (a clear step up, kept even before the index is beaten). A check
-    that couldn't be computed fails."""
+    that couldn't be computed fails.
+
+    With a walk-forward judge (ADR 0023: the search re-tuned each year and traded the next,
+    over many years) the goal is its track record plus validation no more than
+    `RECENT_SLACK` behind the index; the four validation-only goal checks are then shown
+    (group "info") but don't decide: four years alone are too few to judge by."""
     rows = [dict(c) for c in summary.get("acceptance") or []]
+    judge = [r for r in rows if str(r.get("check", "")).startswith(JUDGE_PREFIX)]
+    judged = bool(judge) and all(r.get("passed") is not None for r in judge)
     for r in rows:
-        r["group"] = "goal" if r.get("check") in GOAL_CHECKS else "required"
+        if r in judge:
+            r["group"] = "goal" if judged else "info"
+        elif r.get("check") in GOAL_CHECKS:
+            r["group"] = "info" if judged else "goal"
+        else:
+            r["group"] = "required"
     ck = summary.get("checks") or {}
     val = ck.get("validation") or {}
+    if judged:
+        ex = val.get("excess_cagr")
+        rows.append(
+            {
+                "check": f"Validation return no more than {RECENT_SLACK:g}%/yr behind the index "
+                "(recent years)",
+                "passed": None if ex is None else bool(ex >= -RECENT_SLACK),
+                "value": ex,
+                "group": "goal",
+            }
+        )
     dd = val.get("max_drawdown")
     limit = drawdown_limit(val.get("bench_max_drawdown"))
     rows.append(
@@ -164,6 +191,11 @@ def validation_gate(summary: Mapping[str, Any]) -> GateResult:
     metrics["champion_cagr"] = cur.get("cagr") if vs_champion else None
     metrics["trials_total"] = summary.get("trials_total")
     metrics["tier"] = tier
+    wf = summary.get("judge") or {}
+    metrics["judge_mean_excess"] = wf.get("mean_excess")
+    metrics["judge_beat_years"] = (
+        f"{wf.get('beat_years')} of {len(wf['years'])}" if wf.get("years") else None
+    )
     return GateResult(tier is not None, rows, val.get("excess_cagr"), metrics, tier)
 
 

@@ -80,6 +80,8 @@ def build_summary(
         memory = out["deep"].pop("memory", None)
     if res.get("ml"):
         out["ml"] = res["ml"]
+    if res.get("judge"):
+        out["judge"] = res["judge"]
     plain: dict[str, Any] = json.loads(json.dumps(json_safe(out), default=str))
     if size(plain) > MAX_SUMMARY_BYTES:
         plain["rules"]["top"] = plain["rules"]["top"][:5]
@@ -226,6 +228,33 @@ def _row(label: str, b: dict[str, Any] | None) -> str:
     )
 
 
+def judge_lines(wf: dict[str, Any] | None) -> list[str]:
+    """The walk-forward judge (ADR 0023): the search re-tuned each year, traded the next."""
+    if not wf or not wf.get("years"):
+        return []
+    yrs = wf["years"]
+    lines = [
+        "## Year by year (walk-forward judge)",
+        "",
+        "Each year below, the deep search's weights were picked again using only what was "
+        "known before that year began, then traded for the year with plain rules "
+        f"({wf.get('rules')}; buy in the earlier years' top 10% of scores, sell below the top "
+        "30%), with costs. It tests the method over many years, not one model on four.",
+        "",
+        f"Beat the index in **{wf.get('beat_years')} of {len(yrs)}** years; on average "
+        f"**{_f(wf.get('mean_excess'))}** points a year (t {_f(wf.get('t'))}).",
+        "",
+        "| Year | Return | Index | vs index | Trades |",
+        "|---|---|---|---|---|",
+    ]
+    for y in yrs:
+        lines.append(
+            f"| {y['year']} | {_f(y.get('return'))} | {_f(y.get('index'))} | "
+            f"{_f(y.get('excess'))} | {y.get('trades') if y.get('trades') is not None else '?'} |"
+        )
+    return [*lines, ""]
+
+
 def build_report(res: dict[str, Any], model: str, created: date, trials_total: int) -> str:
     w, rs, ck = res["weights"], res["rules"], res["checks"]
     win = res["windows"]
@@ -307,6 +336,7 @@ def build_report(res: dict[str, Any], model: str, created: date, trials_total: i
         "Not checked here: the TSX confirmation (run it again with a TSX list) and the final "
         "holdout (look once, at the very end).",
         "",
+        *judge_lines(res.get("judge")),
         *deep_lines(res.get("deep")),
         *ml_lines(res.get("ml")),
         "## Weightings tried (IC on the design years)",

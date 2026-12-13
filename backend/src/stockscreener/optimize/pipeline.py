@@ -15,6 +15,7 @@ from stockscreener.backtest.history import PriceSeries, ScoreSeries, SecurityInp
 from stockscreener.backtest.service import Membership
 from stockscreener.backtest.simulate import FxTable, SimSecurity, simulate
 from stockscreener.optimize import deep as deep_search
+from stockscreener.optimize import judge as wf_judge
 from stockscreener.optimize import ml as ml_train
 from stockscreener.optimize.config import OptimizerSpec, Rules
 from stockscreener.optimize.fast import Layout, Readings, config_of, layout
@@ -56,6 +57,7 @@ class Context:
     cands: list[Candidate] = field(default_factory=list)
     deep: dict[str, Any] | None = None  # the deep search's results (R10a), when asked for
     ml: dict[str, Any] | None = None  # the machine-learning model's training (A3)
+    folds: list[wf_judge.Fold] = field(default_factory=list)  # the walk-forward judge's years
 
     @property
     def horizon(self) -> str:
@@ -151,8 +153,10 @@ def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None)
         progress,
         seed=ctx.spec.seed,
         memory=ctx.spec.memory,
+        h=ctx.h,
     )
     res["check"] = check
+    picks = res.pop("folds", None) or {}
     if "error" in res:
         ctx.deep = res
         return rows
@@ -162,6 +166,7 @@ def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None)
     ctx.cands.append(Candidate("deep", "Deep search", cfg, "base", selectable=res["supported"]))
     ctx.deep = res
     w = (ctx.current.category_weight("technical"), ctx.current.category_weight("fundamental"))
+    ctx.folds = wf_judge.folds(rows, readings, picks, w, windows(ctx.splits, ctx.start, ctx.end))
     return rows.with_columns(pl.Series(comp_col("deep"), readings.composite(point, w)))
 
 
@@ -308,10 +313,17 @@ def finish(
                 "deep": ctx.deep,
             }
         ck = checks_stage(
-            runner, ctx.spec, ctx.horizon, win, rs["chosen"], rs["outcomes"], sub(0.7, 1.0)
+            runner, ctx.spec, ctx.horizon, win, rs["chosen"], rs["outcomes"], sub(0.7, 0.95)
         )
     finally:
         runner.close()
+    if progress and ctx.folds:
+        progress(0.95, "Walk-forward judge: a year at a time")
+    buy_line = permissive(chosen.config, chosen.entries).thresholds.buy
+    judged = wf_judge.run(ctx.folds, data, ctx.spec, ctx.horizon, buy_line)
+    accept = acceptance(ck, chosen.weights, ctx.spec.max_trades_per_year)
+    if judged is not None:
+        accept += wf_judge.checks(judged)
     rules = rs["chosen"]
     label = chosen.weights["candidates"][chosen.weights["chosen"]]["label"]
     suggested = final_config(chosen.config, rules, f"Optimized: {label}; {rules.key()}.")
@@ -319,7 +331,8 @@ def finish(
         "weights": chosen.weights,
         "rules": {k: v for k, v in rs.items() if k not in ("outcomes", "scores")},
         "checks": ck,
-        "acceptance": acceptance(ck, chosen.weights, ctx.spec.max_trades_per_year),
+        "acceptance": accept,
+        "judge": judged,
         "suggested": suggested,
         "strategy": recommended_strategy(rules, ctx.spec, ctx.horizon),
         "windows": win,

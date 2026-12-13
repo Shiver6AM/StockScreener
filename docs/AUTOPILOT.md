@@ -104,6 +104,20 @@ Each gate is recorded with its numbers and shown on the page.
    least as high, and still returns more with costs doubled. All the other checks still apply.
    It is marked "not beating the index yet". (ADR 0019)
 
+   **Walk-forward judge (ADR 0023).** A run with a deep search also tests the method year by
+   year, from the fifth design year to the last validation year:
+   - it re-picks the weights using only what was known before each year;
+   - it trades that year with fixed, plain rules and your costs.
+
+   With at least 5 such years, "beats the index" means all of these:
+   - above the index on average;
+   - above it in at least half the years;
+   - steady (t at least 1);
+   - on the validation years, no more than 2%/yr behind it.
+
+   The four validation-only goal checks are then shown but don't decide. Four years alone are
+   too few to judge by.
+
    A candidate that fails a check stays on record as rejected, with its reasons.
 3. **Paper trading.** A candidate that passes gets a model profile ("Autopilot challenger
    #N") and its own paper account (same cash, costs and stocks as the champion's).

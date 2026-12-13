@@ -586,7 +586,17 @@ full). Code: `optimize/fast.py` (captured readings and the fast composite), `opt
   - spends a growing share of the random budget near the remembered plateaus (`schedule`,
     `nearby`: up to two thirds after 10 runs; a third always explores the whole grid).
 
-  All of these are guided points, kept out of the walk-forward. `OptimizerSpec.prior_trials`
+  All of these are guided points, kept out of the walk-forward.
+- **Walk-forward judge (ADR 0023, `optimize/judge.py`).** For each year from the fifth design
+  year to the last validation year:
+  - pick the unguided weighting with the best IC on months whose forward returns were known
+    before the year began (`deep.picks`, `purge_days`);
+  - set the cutoffs from earlier years' scores (top 10% / top 30%);
+  - trade the year with fixed plain rules (`judge.RULES`) and costs.
+
+  The result is stored in `summary.judge`, with three acceptance checks starting "Year by
+  year". Autopilot's gate uses this track record as the goal when it has 5 or more years.
+  The design-year walk-forward (selectability) uses the same purge. `OptimizerSpec.prior_trials`
   (earlier runs' trading-rule trials on the same data) is added to the deflated Sharpe's trial
   count.
 

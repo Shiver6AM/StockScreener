@@ -63,7 +63,8 @@ def _run(r: Mapping[str, Any]) -> dict[str, Any]:
         kept: dict[str, Any] = {k: summary[k] for k in SUMMARY_KEYS if k in summary}
         if isinstance(deep, Mapping):
             kept["deep_walk_forward"] = deep.get("walk_forward")
-            kept["deep_recalled"] = deep.get("recalled")
+            if deep.get("recalled") is not None:
+                kept["deep_recalled"] = deep["recalled"]
         out["summary"] = kept
     return out
 

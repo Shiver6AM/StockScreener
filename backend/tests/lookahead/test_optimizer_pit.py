@@ -172,3 +172,26 @@ def test_autopilot_runs_choose_from_design_years_only() -> None:
     assert "error" not in res
     assert _deep_design_view(res) == _deep_design_view(base)
     assert res["checks"].get("current_validation") != base["checks"].get("current_validation")
+
+
+def test_search_memory_never_lets_later_data_steer_a_choice(
+    deep_base: dict[str, Any],
+) -> None:
+    """ADR 0022: a run that starts from an earlier run's memory (broad to narrow) still
+    chooses from the design years only, and passes on design-year numbers only."""
+    from stockscreener.optimize import memory
+
+    mem = memory.build([(1, deep_base["deep"])])
+    assert mem is not None
+    spec = _deep_spec(deep_base["_indicators"]).model_copy(update={"memory": mem, "seed": 5})
+    w = big_world()
+    base = run_offline(context(w, swing_default(), spec), w.inputs)
+    assert "error" not in base and base["deep"]["recalled"]["local"] > 0
+    w2 = perturbed(big_world(), LAST_DESIGN_SESSION, 3)
+    res = run_offline(context(w2, swing_default(), spec), w2.inputs)
+    assert "error" not in res
+    assert _deep_design_view(res) == _deep_design_view(base)
+    assert res["deep"]["recalled"] == base["deep"]["recalled"]
+    assert res["deep"]["memory"] == base["deep"]["memory"]
+    # the validation years did see the change
+    assert res["checks"].get("validation") != base["checks"].get("validation")

@@ -351,7 +351,10 @@ def checks_stage(
     out: dict[str, Any] = {
         "design": _brief(design_out),
         "trials": len(outcomes),
-        "deflated_sharpe": _r(deflated_sharpe(design_out.returns.astype(float), daily)),
+        "prior_trials": spec.prior_trials,
+        "deflated_sharpe": _r(
+            deflated_sharpe(design_out.returns.astype(float), daily, spec.prior_trials)
+        ),
         "pbo": pbo(mat),
         "bootstrap": bootstrap(design_out.returns.astype(float)),
         "leave_year_out": leave_year_out(design_out.dates, design_out.returns.astype(float)),

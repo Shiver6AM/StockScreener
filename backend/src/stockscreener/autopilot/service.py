@@ -58,6 +58,7 @@ from stockscreener.db.models import (
     ResearchRun,
 )
 from stockscreener.markets import MARKETS, Market, display_symbol, parse_symbol
+from stockscreener.optimize import memory as search_memory
 from stockscreener.optimize.config import OptimizerSpec
 from stockscreener.paper import service as paper
 from stockscreener.research.config import ResearchSpec, all_on
@@ -322,6 +323,44 @@ async def _close(
     )
 
 
+HISTORY_RUNS = 200  # earlier optimizer runs looked at for the memory and the trial count
+
+
+async def search_history(
+    db: AsyncSession, user_id: int, spec: OptimizerSpec
+) -> tuple[search_memory.SearchMemory | None, int]:
+    """What earlier finished optimizer runs on the same data (stock list, design and
+    validation years, every stock) leave the next one (ADR 0022): the search memory, built
+    from their deep searches (newest first), and how many trading-rule trials they compared,
+    which the deflated-Sharpe check counts too."""
+    runs = (
+        await db.scalars(
+            select(OptimizerRun)
+            .where(OptimizerRun.user_id == user_id, OptimizerRun.status == "done")
+            .order_by(OptimizerRun.id.desc())
+            .limit(HISTORY_RUNS)
+        )
+    ).all()
+    deep: list[tuple[int, Mapping[str, Any]]] = []
+    trials = 0
+    for r in runs:
+        sp, summ = r.spec or {}, r.summary or {}
+        if (
+            sp.get("universe") != spec.universe
+            or sp.get("design_end") != spec.design_end
+            or sp.get("validation_end", 2023) != spec.validation_end
+            or sp.get("max_stocks")
+        ):
+            continue
+        checks = summ.get("checks")
+        if isinstance(checks, Mapping) and isinstance(checks.get("trials"), int):
+            trials += checks["trials"]
+        block = summ.get("deep")
+        if isinstance(block, Mapping):
+            deep.append((r.id, block))
+    return search_memory.build(deep), trials
+
+
 async def _optimizer_run(
     db: AsyncSession,
     st: AutopilotSettings,
@@ -353,6 +392,9 @@ async def _optimizer_run(
         max_trades_per_year=MAX_TRADES_PER_YEAR,
         seed=c.id,  # no two runs search the same random points
     )
+    # runs build on each other: earlier runs' best weightings, and their trials counted
+    memory, prior = await search_history(db, st.user_id, spec)
+    spec = spec.model_copy(update={"memory": None if spec.ml else memory, "prior_trials": prior})
     if spec.ml:
         size = exp.size + " · machine learning"
     else:

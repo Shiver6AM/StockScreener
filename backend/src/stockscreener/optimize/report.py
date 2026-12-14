@@ -73,8 +73,11 @@ def build_summary(
         "suggested_thresholds": res["suggested"].thresholds.model_dump(),
         "strategy": res["strategy"].model_dump(),
     }
+    memory = None
     if res.get("deep"):
         out["deep"] = {**res["deep"], "knobs": res["deep"].get("knobs", [])[:DEEP_KNOBS]}
+        # the search memory (ADR 0022) is kept whole, outside the size budget below
+        memory = out["deep"].pop("memory", None)
     if res.get("ml"):
         out["ml"] = res["ml"]
     plain: dict[str, Any] = json.loads(json.dumps(json_safe(out), default=str))
@@ -91,6 +94,8 @@ def build_summary(
             deep["pairs"] = deep["pairs"][:-1]
         else:
             deep["knobs"] = deep["knobs"][:10]
+    if memory is not None:
+        deep["memory"] = json.loads(json.dumps(json_safe(memory), default=str))
     return plain
 
 
@@ -114,7 +119,7 @@ def deep_lines(deep: dict[str, Any] | None) -> list[str]:
     lines += [
         f"Tried **{deep['evaluated']}** weightings over **{deep['knob_count']}** knobs "
         "(technical share, group and signal weights, event half-lives), judged by IC on the "
-        "design years. All of them count as trials in the checks above.",
+        "design years. They count toward this run's tries.",
         "",
         f"- Current model: design IC {_f(cur['design_ic'], 4)}, validation IC "
         f"{_f(cur['validation_ic'], 4)}.",
@@ -124,6 +129,16 @@ def deep_lines(deep: dict[str, Any] | None) -> list[str]:
         f"{_f(ch['design_ic'], 4)}, validation IC {_f(ch['validation_ic'], 4)}. It competes "
         'with the other weightings below as "Deep search".',
     ]
+    rc = deep.get("recalled") or {}
+    if rc.get("points"):
+        lines.append(
+            f"- **Search memory**: {rc['points']} weightings remembered from "
+            f"{len(rc.get('runs') or [])} earlier runs (best design IC "
+            f"{_f(rc.get('best_recalled_ic'), 4)}, against {_f(rc.get('best_random_ic'), 4)} "
+            f"for this run's best random point); {rc.get('starts', 0)} extra guided searches "
+            "started from them"
+            + ("; the best plateau is a remembered one." if rc.get("peak_recalled") else ".")
+        )
     wf = deep.get("walk_forward")
     if wf:
         lines.append(
@@ -233,7 +248,13 @@ def build_report(res: dict[str, Any], model: str, created: date, trials_total: i
         "(see the table; all must pass before this replaces the current model).",
         f"- **Overfitting**: probability of overfitting {_f((ck.get('pbo') or {}).get('pbo'))} "
         f"(want < 0.2); deflated Sharpe probability {_f(ck.get('deflated_sharpe'))} "
-        "(want ≥ 0.95).",
+        "(want ≥ 0.95)"
+        + (
+            f", counting {ck.get('trials')} trading-rule trials here and "
+            f"{ck['prior_trials']} in earlier runs on the same data."
+            if ck.get("prior_trials")
+            else "."
+        ),
     ]
     if ck.get("random"):
         lines.append(

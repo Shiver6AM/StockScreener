@@ -214,6 +214,8 @@ def test_deep_search_end_to_end() -> None:
     assert deep["knobs"] and deep["pairs"] and deep["top"]
     assert deep["walk_forward"] is None  # one design year: nothing to walk forward over
     summary = build_summary(res, spec.model_dump(mode="json"), "Swing", 40)
-    assert size(summary) < 30_000 and "deep" in summary
+    # the search memory (ADR 0022) is kept outside the size budget
+    budgeted = {**summary, "deep": {k: v for k, v in summary["deep"].items() if k != "memory"}}
+    assert size(budgeted) < 30_000 and "deep" in summary
     report = build_report(res, "Swing", date(2026, 1, 1), 40)
     assert "Deep search" in report

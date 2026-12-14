@@ -150,6 +150,7 @@ def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None)
         ctx.spec.size,
         progress,
         seed=ctx.spec.seed,
+        memory=ctx.spec.memory,
     )
     res["check"] = check
     if "error" in res:

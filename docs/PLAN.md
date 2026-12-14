@@ -131,6 +131,8 @@
 - [x] Review fixes after the first week (ADR 0019): trading pace and real costs, drawdown judged against the index, champion as the yardstick, fair random portfolios, steadier weight search
 - [x] Continuous Autopilot (full runs back to back, clear of the nightly jobs) and automatic progress checks (ADR 0020)
 - [x] Automatic review: compact review file to a private GitHub repo, read by a daily scheduled Claude session (ADR 0021)
+- [x] Search memory: runs build on earlier runs' best weightings, broad to narrow, earlier trials counted in the deflated Sharpe (ADR 0022)
+- [ ] Walk-forward judge: re-tune on the years before each year, test on that year; promotions rest on that record and paper (ADR 0023)
 - [ ] A4: smaller companies (S&P 600, Canadian small caps) with a survivorship discount
 - [ ] A5: real-money readiness and a "trades to place" list for manual TFSA trading
 

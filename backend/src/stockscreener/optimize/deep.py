@@ -31,6 +31,7 @@ import math
 import random
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
@@ -174,6 +175,22 @@ class IcPanel:
         self.yss = np.nansum(self.yc**2, axis=1)
         self.design_years = sorted({int(v) for v in self.year[self.period == "design"]})
         self.valid_years = sorted({int(v) for v in self.year[self.period == "validation"]})
+        mon = np.array([d.year * 12 + d.month - 1 for d, _ in uniq], dtype=np.int64)
+        self.months = np.unique(mon)  # sorted month numbers (year * 12 + month - 1)
+        self.month_i = np.searchsorted(self.months, mon)
+        self.design_month = np.zeros(self.months.size, dtype=bool)
+        self.design_month[self.month_i[self.period == "design"]] = True
+
+    def known_before(self, year: int, purge_days: int) -> np.ndarray:
+        """The months whose forward returns were all known before `year` began: a month's
+        labels look `purge_days` (calendar) past its last day."""
+        first = date(year, 1, 1)
+        out = np.zeros(self.months.size, dtype=bool)
+        for i, m in enumerate(self.months.tolist()):
+            y, mo = divmod(int(m), 12)
+            last = date(y + (mo == 11), (mo + 1) % 12 + 1, 1) - timedelta(days=1)
+            out[i] = last + timedelta(days=purge_days) < first
+        return out
 
     def _ranked(self, values: np.ndarray) -> np.ndarray:
         m = np.full(self.shape, np.nan)
@@ -195,6 +212,13 @@ class IcPanel:
 class Eval:
     design: float  # mean daily IC on the design years (nan if none)
     years: dict[int, float]  # mean daily IC per year (design and validation)
+    month_sum: np.ndarray  # daily ICs added up by month (IcPanel.months), for walk-forwards
+    month_n: np.ndarray  # ... and how many days each month had
+
+    def before(self, months: np.ndarray) -> float:
+        """Mean daily IC over the given months (a bool mask over IcPanel.months)."""
+        n = float(self.month_n[months].sum())
+        return float(self.month_sum[months].sum()) / n if n else math.nan
 
 
 def _mean(a: np.ndarray) -> float:
@@ -228,7 +252,12 @@ class Search:
             y: _mean(ic[(self.panel.year == y) & (self.panel.period != "gap")])
             for y in self.panel.design_years + self.panel.valid_years
         }
-        ev = Eval(design, years)
+        ok = ~np.isnan(ic)
+        mi = self.panel.month_i[ok]
+        size = self.panel.months.size
+        msum = np.bincount(mi, weights=ic[ok], minlength=size).astype(np.float32)
+        mn = np.bincount(mi, minlength=size).astype(np.int32)
+        ev = Eval(design, years, msum, mn)
         self.cache[k] = ev
         return ev
 
@@ -372,24 +401,57 @@ def _changes(p: Point, base: Point, ks: list[Knob]) -> list[dict[str, Any]]:
     ]
 
 
-def walk_forward(points: list[Point], s: Search, current: Point) -> dict[str, Any] | None:
+def purge_days(h: int) -> int:
+    """Calendar days a forward return over `h` sessions can reach past its date (with
+    room for holidays)."""
+    return math.ceil(h * 365 / 252) + 7
+
+
+def picks(
+    points: list[Point], s: Search, years: list[int], h: int, design_only: bool
+) -> dict[int, Point]:
+    """For each year: the point with the best mean IC over the months whose forward returns
+    were all known before that year began (design months only when `design_only`)."""
+    if not points:
+        return {}
+    evals = [s(p) for p in points]
+    out: dict[int, Point] = {}
+    for y in years:
+        months = s.panel.known_before(y, purge_days(h))
+        if design_only:
+            months &= s.panel.design_month
+        if not months.any():
+            continue
+        train = [e.before(months) for e in evals]
+        ok = [i for i, v in enumerate(train) if not math.isnan(v)]
+        if ok:
+            out[y] = points[max(ok, key=lambda i: train[i])]
+    return out
+
+
+def judge_years(s: Search) -> list[int]:
+    """The years the walk-forward judge trades: after the first few design years, up to the
+    last validation year (never the holdout)."""
+    yrs = s.panel.design_years
+    if len(yrs) <= WF_MIN_YEARS:
+        return []
+    return [*yrs[WF_MIN_YEARS:], *s.panel.valid_years]
+
+
+def walk_forward(
+    points: list[Point], s: Search, current: Point, h: int = 0
+) -> dict[str, Any] | None:
     """For each design year after the first few: the point with the best mean IC over the
-    earlier design years, and its IC in that year, against the current model's."""
+    earlier design years (only the part whose forward returns were known by then), and its
+    IC in that year, against the current model's."""
     yrs = s.panel.design_years
     if len(yrs) <= WF_MIN_YEARS or not points:
         return None
-    evals = [s(p) for p in points]
+    chosen = picks(points, s, yrs[WF_MIN_YEARS:], h, design_only=True)
     cur = s(current)
     rows = []
-    for i in range(WF_MIN_YEARS, len(yrs)):
-        y, before = yrs[i], yrs[:i]
-
-        def train(e: Eval, before: list[int] = before) -> float:
-            v = [e.years[b] for b in before if not math.isnan(e.years.get(b, math.nan))]
-            return sum(v) / len(v) if v else -1.0
-
-        best = max(evals, key=train)
-        a, b = best.years.get(y, math.nan), cur.years.get(y, math.nan)
+    for y, p in chosen.items():
+        a, b = s(p).years.get(y, math.nan), cur.years.get(y, math.nan)
         if not (math.isnan(a) or math.isnan(b)):
             rows.append({"year": y, "search_ic": round(a, 4), "current_ic": round(b, 4)})
     if not rows:
@@ -440,8 +502,10 @@ def run(
     progress: Progress | None = None,
     seed: int = SEED,
     memory: SearchMemory | None = None,
+    h: int = 0,
 ) -> dict[str, Any]:
-    """rows: pass 1's sample rows with the captured readings (fast.capture) and `target`."""
+    """rows: pass 1's sample rows with the captured readings (fast.capture) and `target`
+    (the forward return over `h` sessions)."""
     eff = EFFORT.get(size, EFFORT["full"])
 
     def prog(frac: float, stage: str) -> None:
@@ -573,7 +637,10 @@ def run(
         prog(0.8 + 0.15 * (i + 1) / len(best), f"Deep search: plateau {i + 1}/{len(best)}")
     peak = max(best, key=lambda p: plateau[s.key(p)])
     chosen = settle(shrink(peak, base, ks), base)
-    wf = walk_forward(unguided, s, base)  # unguided only: never the remembered points
+    wf = walk_forward(unguided, s, base, h)  # unguided only: never the remembered points
+    # the walk-forward judge's weightings: one per year, re-picked on the years before it
+    # (validation years included once they are past; unguided points only)
+    folds = picks(unguided, s, judge_years(s), h, design_only=False)
     supported, why_not = wf_supports(wf)
     prog(1.0, "Deep search: done")
 
@@ -610,6 +677,7 @@ def run(
         "evaluated": len(s.cache),
         "knob_count": len(ks),
         "point": chosen,
+        "folds": folds,  # popped by the pipeline (not stored)
         # passed on to later runs: design-year numbers only
         "memory": {
             **pack([(p, s.design(p), plateau[s.key(p)]) for p in best[:REMEMBER]]),

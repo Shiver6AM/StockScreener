@@ -481,6 +481,11 @@ places a real order.
    those weightings and less on the whole range, always keeping a third for exploring. Only
    results from the years being studied are remembered. Results from the test years never
    steer a search, so the test stays fair.
+7. **Judged year by year**: a search is also tested as if it had been run every year in the
+   past. Each year it uses only what was known before that year, then trades the year with
+   plain rules and your costs. A challenger "beats the index" when that record beats it on
+   average, in at least half the years, steadily, and the most recent years aren't more than
+   2% a year behind. One lucky or unlucky four-year stretch doesn't decide anymore.
 
 ### Watch out for
 - **Beating the index is hard**: most professional funds don't manage it over long periods.

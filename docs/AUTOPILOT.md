@@ -242,14 +242,75 @@ read Autopilot's results and comment, like a person reviewing the export (ADR 00
    - a broad mix of signals;
    - steady, not jumpy, weights;
    - and check that the machinery works (failures, stuck runs, checks that look broken).
+   Also read `maintenance/ledger.md` in the review repository: the changes already made.
 5. Post **one short comment** (plain language, at most about 15 lines) on the issue
    "Autopilot reviews" in the review repository. Create the issue if it doesn't exist. Say
    what got better or worse since last time, whether it is on track, and anything the owner
    should do.
-6. A clear bug in StockScreener with a small, safe fix: open a pull request on StockScreener
-   with tests, and **never merge it**. Link it in the comment. StockScreener is public, so
-   the pull request must not quote review data (weights, cash, trades, results); describe
-   the bug in general terms. Never loosen a gate or threshold just so challengers pass.
+6. Changes to StockScreener follow "Autonomous maintenance" below. StockScreener is public:
+   a pull request, commit or ADR must not quote review data (weights, cash, trades,
+   results); describe the problem in general terms.
+
+### Autonomous maintenance (ADR 0024)
+
+The owner has asked the reviewer to keep StockScreener improving on its own: it may merge
+its own pull requests, and merging to `main` deploys to the server. The rules below keep
+the results honest and the app running.
+
+**Stop switch.** Before any merge, read the newest comments by the owner on the issue
+"Autopilot reviews". If the newest one that says "pause" or "resume" says "pause", don't
+merge anything; open pull requests and leave them for the owner.
+
+**Kinds of change**
+
+| Kind | What | Auto-merge |
+|---|---|---|
+| Fix | Crashes, failed or stuck runs, wrong or broken checks and reports, jobs that don't run, slow code, missing tests | At most one a day |
+| Method | How models are built or searched: a new signal, search knob, search step, research analysis | At most one in 30 days |
+| Never | Anything in "Never" below | Never: open a pull request, explain it in the comment, leave it for the owner |
+
+**Honesty rules (method changes).** The reason for a method change must come from the
+design years (research and optimizer design-year numbers) or from published research. It
+must never come from validation-year results, the walk-forward judge's results, paper
+trading results or the holdout. Tuning the method to whatever passed recently turns the test
+years into training data, and the checks then mean nothing. One method change in 30 days
+also gives each change time to show up in new runs and in paper trading, which is the only
+truly unseen data.
+
+**Never (owner only)**
+- Loosening any gate, threshold or check (`autopilot/gates.py` constants, acceptance checks,
+  the deflated Sharpe/PBO/random-portfolio limits, `MAX_TRADES_PER_YEAR`, drawdown limits,
+  promotion probabilities, `judge.MIN_YEARS`/`MIN_T`/`RECENT_SLACK`), or making a check that
+  fails stop counting. Making one stricter or fixing a broken one is a fix.
+- Weakening, skipping or deleting a look-ahead test (`tests/lookahead`), or any test, to make
+  a change pass.
+- Using the holdout years (`include_holdout`, `validation_end`, `design_end` defaults).
+- Real trading, broker code, Phase 8, or starting a planned phase (A4, A5) not yet approved.
+- `.env`, secrets, `infra/` (Compose, Dockerfiles, deploy and auto-update scripts), the
+  GitHub workflows, dependencies that may not build on linux/arm64.
+- Database migrations that drop or rewrite data. Additive migrations (new tables or
+  nullable columns) are allowed, with `alembic check` passing.
+- Rewriting history or force-pushing. Changing model versions in place (they are
+  append-only).
+
+**Before merging**
+1. One focused change per pull request, with tests (and a look-ahead test for any change
+   to scoring, PIT, backtest or optimizer code), docs and CLAUDE.md updated as the
+   conventions say. A method change also gets a short ADR.
+2. Run the whole suite, integration included (see "Commands" in CLAUDE.md; start a test
+   database and Redis first), plus ruff, format and mypy. Everything must pass.
+3. Push, open the pull request, wait for all 4 GitHub checks, then squash-merge it.
+4. Append a line to `maintenance/ledger.md` in the review repository: date, pull request,
+   kind, one-line reason. The ledger decides the limits above.
+
+**After merging (the next review)**
+- The server deploys `main` after its checks pass. It is healthy if the review file keeps
+  updating (twice a day) and runs don't start failing.
+- If the review file has not updated for more than 18 hours after a merge, or runs failed
+  after it that didn't before, undo the change: open a pull request with `git revert` of it,
+  wait for the checks, merge it, and say so in the comment. Undoing doesn't count toward the
+  limits.
+- Tell the owner in the comment what was merged or undone, in one or two plain lines.
 
 ### Discord summaries
 

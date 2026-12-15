@@ -133,6 +133,7 @@
 - [x] Automatic review: compact review file to a private GitHub repo, read by a daily scheduled Claude session (ADR 0021)
 - [x] Search memory: runs build on earlier runs' best weightings, broad to narrow, earlier trials counted in the deflated Sharpe (ADR 0022)
 - [x] Walk-forward judge: re-tune on the years before each year, test on that year; promotions rest on that record and paper (ADR 0023)
+- [x] Autonomous maintenance: the daily reviewer merges its own fixes and spaced, design-year-justified method changes under guardrails (ADR 0024)
 - [ ] A4: smaller companies (S&P 600, Canadian small caps) with a survivorship discount
 - [ ] A5: real-money readiness and a "trades to place" list for manual TFSA trading
 

@@ -72,6 +72,11 @@ async def execute(db: AsyncSession, run_id: int) -> None:
     if run is None or run.status not in ("queued", "running"):
         return
     async with _LOCK:
+        # A run can be queued twice (a restart re-queues it, and the job queue may retry it
+        # too); the second copy waits here while the first runs and must not run it again.
+        await db.refresh(run)
+        if run.status not in ("queued", "running"):
+            return
         run.status, run.started_at, run.stage = "running", datetime.now(UTC), "Loading data"
         await db.commit()
         live = run

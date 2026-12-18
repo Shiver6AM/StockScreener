@@ -173,6 +173,12 @@ allowance isn't touched. One experiment runs at a time.
 - **Every run is full**: deep search plus indicator settings. That is about 2–2.5 hours, so
   roughly 6–8 experiments a day.
   - Research runs (and their optimizer runs) are still weekend-only.
+- **No repeats** (ADR 0025). A machine-learning run doesn't depend on its seed: with the
+  same settings, the same champion and the same rules it gives the same answer again. When
+  its turn comes and an Autopilot run with the same inputs finished in the last 7 days, it is
+  skipped and the next source starts; the launch log says so. After 7 days it runs again,
+  because new data or code may change the answer. Deep-search runs use their seed and the
+  search memory, so they always run.
 - **Guards**:
   - at most 12 experiments a day;
   - after three failed runs in a row, a 6-hour pause;

@@ -37,12 +37,17 @@ from stockscreener.autopilot.gates import (
 )
 from stockscreener.autopilot.plan import (
     MAX_RUNS_PER_DAY,
+    REPEAT_AFTER,
     SOURCE_LABELS,
+    SOURCES,
     Experiment,
+    Finished,
     classic_pick,
     expected_minutes,
     fits,
+    inputs_key,
     next_experiment,
+    repeat_of,
 )
 from stockscreener.autopilot.summary import Standing, SummaryData, build
 from stockscreener.backtest.config import StrategyConfig, default_strategy
@@ -361,18 +366,17 @@ async def search_history(
     return search_memory.build(deep), trials
 
 
-async def _optimizer_run(
-    db: AsyncSession,
+def _spec(
     st: AutopilotSettings,
-    c: AutopilotCandidate,
+    champion: ModelConfig,
+    champ_rules: StrategyConfig,
     snapshot: ModelConfig,
     exp: Experiment,
-    enqueue: Enqueue,
+    seed: int,
     research_run_id: int | None = None,
-) -> OptimizerRun:
-    pw = await scoring.get_profile(db, st.user_id, st.champion_profile_id or 0)
-    champ_rules = await _champion_rules(db, st, pw.config.horizon)
-    spec = OptimizerSpec(
+) -> OptimizerSpec:
+    """An experiment's optimizer settings, before the search memory and earlier trials."""
+    return OptimizerSpec(
         universe=st.universe,
         size=exp.size,
         base_currency=st.base_currency,
@@ -387,11 +391,25 @@ async def _optimizer_run(
         # retrained; its weights aren't used)
         ml=exp.source == "ml" or snapshot.ml is not None,
         # judged against the champion as it trades now, at a pace that keeps costs low
-        champion=pw.config,
+        champion=champion,
         champion_strategy=champ_rules,
         max_trades_per_year=MAX_TRADES_PER_YEAR,
-        seed=c.id,  # no two runs search the same random points
+        seed=seed,  # no two runs search the same random points
     )
+
+
+async def _optimizer_run(
+    db: AsyncSession,
+    st: AutopilotSettings,
+    c: AutopilotCandidate,
+    snapshot: ModelConfig,
+    exp: Experiment,
+    enqueue: Enqueue,
+    research_run_id: int | None = None,
+) -> OptimizerRun:
+    pw = await scoring.get_profile(db, st.user_id, st.champion_profile_id or 0)
+    champ_rules = await _champion_rules(db, st, pw.config.horizon)
+    spec = _spec(st, pw.config, champ_rules, snapshot, exp, c.id, research_run_id)
     # runs build on each other: earlier runs' best weightings, and their trials counted
     memory, prior = await search_history(db, st.user_id, spec)
     spec = spec.model_copy(update={"memory": None if spec.ml else memory, "prior_trials": prior})
@@ -705,19 +723,26 @@ async def launch(
         and now - last3[-1][1] < FAILURE_PAUSE
     ):
         return None  # three failures in a row: wait, rather than fail all day
-    exp = next_experiment([r[0] for r in rows], local)
     champion = await scoring.get_profile(db, st.user_id, st.champion_profile_id or 0)
     base = champion.config
-    label = SOURCE_LABELS[exp.source]
-    if exp.source == "tweak":
-        snapshot = base
-    elif exp.source == "ml":
-        snapshot = base  # its readings settings (half-lives, indicators); the trees are new
-    elif exp.source == "classic":
-        recipe, snapshot = classic_pick(base, sum(1 for r in rows if r[0] == "classic"))
-        label = f"Classic recipe: {recipe}"
+    champ_rules = await _champion_rules(db, st, base.horizon)
+    earlier = await _finished_inputs(db, st.user_id, now)
+    history = [r[0] for r in rows]
+    skipped: list[tuple[str, Finished]] = []
+    for _ in SOURCES:
+        exp = next_experiment(history, local, frozenset(s for s, _f in skipped))
+        if exp is None:
+            return None  # every source would repeat a recent run
+        label, snapshot = _starting_point(exp, base, history)
+        if exp.source == "research":
+            break  # its optimizer run starts from a new research run's suggestion
+        spec = _spec(st, base, champ_rules, snapshot, exp, 0).model_dump(mode="json")
+        same = repeat_of(inputs_key(spec, snapshot.model_dump(mode="json")), earlier, now)
+        if same is None:
+            break
+        skipped.append((exp.source, same))
     else:
-        snapshot = all_on(base)
+        return None
     c = AutopilotCandidate(
         user_id=st.user_id,
         source=exp.source,
@@ -755,9 +780,50 @@ async def launch(
             what = f"{exp.size} optimizer run with deep search" + (
                 " and indicator settings" if exp.deep_indicators else ""
             )
-    await note(db, st.user_id, "launch", f"#{c.id} started: {label} ({what}).", c.id, now)
+    msg = f"#{c.id} started: {label} ({what})."
+    for src, f in skipped:
+        again = (f.finished_at + REPEAT_AFTER).astimezone(TORONTO).strftime("%b %-d")
+        msg += (
+            f" Skipped {SOURCE_LABELS[src]}: same inputs as #{f.candidate_id}, so the same "
+            f"result; it runs again when its inputs change, or after {again}."
+        )
+    await note(db, st.user_id, "launch", msg, c.id, now)
     await db.commit()
     return c
+
+
+def _starting_point(
+    exp: Experiment, base: ModelConfig, history: Sequence[str]
+) -> tuple[str, ModelConfig]:
+    """The candidate's label and the model its run starts from."""
+    if exp.source in ("tweak", "ml"):
+        # ml: the champion's readings settings (half-lives, indicators); the trees are new
+        return SOURCE_LABELS[exp.source], base
+    if exp.source == "classic":
+        recipe, snapshot = classic_pick(base, sum(1 for s in history if s == "classic"))
+        return f"Classic recipe: {recipe}", snapshot
+    return SOURCE_LABELS[exp.source], all_on(base)
+
+
+async def _finished_inputs(db: AsyncSession, user_id: int, now: datetime) -> list[Finished]:
+    """Autopilot's optimizer runs that finished in the last REPEAT_AFTER, with the
+    fingerprint of their inputs (None when the result depends on the seed)."""
+    rows = (
+        await db.execute(
+            select(AutopilotCandidate.id, OptimizerRun)
+            .join(OptimizerRun, OptimizerRun.id == AutopilotCandidate.optimizer_run_id)
+            .where(
+                AutopilotCandidate.user_id == user_id,
+                OptimizerRun.status == "done",
+                OptimizerRun.finished_at >= now - REPEAT_AFTER,
+            )
+        )
+    ).all()
+    return [
+        Finished(cid, inputs_key(run.spec or {}, run.model_config_snapshot or {}), run.finished_at)
+        for cid, run in rows
+        if run.finished_at is not None
+    ]
 
 
 LAUNCH_LOCK = 7_160_000  # advisory lock key base (+ user id)

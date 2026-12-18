@@ -200,6 +200,44 @@ def test_next_experiment_rotates_and_respects_weeknights() -> None:
     assert plan.is_weekend(datetime(2026, 12, 11, 19, 0, tzinfo=TORONTO))  # Friday evening
 
 
+def test_next_experiment_skips_repeats() -> None:
+    weeknight = datetime(2026, 12, 8, 23, 40, tzinfo=TORONTO)  # Tuesday
+    e = plan.next_experiment(["tweak", "fresh"], weeknight, frozenset({"ml"}))
+    assert e is not None and e.source == "classic"
+    assert plan.next_experiment([], weeknight, frozenset(plan.SOURCES)) is None
+
+
+def test_inputs_key_ignores_seed_and_trials_but_not_settings() -> None:
+    snap = swing_default().model_dump(mode="json")
+    ml = {"ml": True, "size": "full", "seed": 36, "prior_trials": 10, "memory": None}
+    key = plan.inputs_key(ml, snap)
+    assert key is not None
+    # the seed and the earlier trials don't change a machine-learning run's result
+    assert plan.inputs_key({**ml, "seed": 40, "prior_trials": 99}, snap) == key
+    # its settings and starting model do
+    assert plan.inputs_key({**ml, "size": "quick"}, snap) != key
+    other = swing_default()
+    other.categories["technical"].weight = 0.8
+    assert plan.inputs_key(ml, other.model_dump(mode="json")) != key
+    # deep-search runs depend on their seed: never repeats
+    assert plan.inputs_key({**ml, "ml": False}, snap) is None
+
+
+def test_repeat_of_finds_the_newest_recent_run_with_the_same_inputs() -> None:
+    now = datetime(2026, 12, 18, 6, 0, tzinfo=TORONTO)
+    runs = [
+        plan.Finished(36, "a", now - timedelta(days=1)),
+        plan.Finished(40, "a", now - timedelta(hours=12)),
+        plan.Finished(41, "b", now - timedelta(hours=10)),
+        plan.Finished(20, "c", now - timedelta(days=8)),  # too old: data or code may differ
+    ]
+    found = plan.repeat_of("a", runs, now)
+    assert found is not None and found.candidate_id == 40
+    assert plan.repeat_of("c", runs, now) is None
+    assert plan.repeat_of(None, runs, now) is None
+    assert plan.repeat_of("z", runs, now) is None
+
+
 def test_classic_recipes_switch_off_unnamed_groups() -> None:
     base = swing_default()
     names = [n for n, _ in plan.classic_recipes(base)]

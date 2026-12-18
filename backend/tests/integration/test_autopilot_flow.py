@@ -261,3 +261,52 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
         "/autopilot/settings", headers=h, json={"enabled": True, "start_profile_id": 99999}
     )
     assert r.status_code == 404
+
+
+async def test_autopilot_skips_a_repeat(db: AsyncSession) -> None:
+    """A machine-learning run with the same inputs as one that finished this week would give
+    the same answer: the rotation moves on to the next source (ADR 0025)."""
+    u = await auth.create_user(db, email="rep@example.com", display_name="rep", password="x" * 12)
+    uid = u.id
+    await ensure_default_profiles(db, uid)
+    await service.update_settings(db, uid, SettingsIn(enabled=True, base_currency="USD"), TUE)
+    bad = _passing_summary()
+    bad["acceptance"][5]["passed"] = False
+    q = Queue()
+    at = TUE
+    sources: list[str] = []
+    for _ in range(6):  # tweak, fresh, ml, classic, tweak, fresh
+        res = await service.tick(db, uid, at, q)
+        c = await db.get(AutopilotCandidate, res["started"])
+        assert c is not None and c.optimizer_run_id is not None
+        sources.append(c.source)
+        at += timedelta(hours=2, minutes=30)
+        await _finish(db, c.optimizer_run_id, bad, at - timedelta(minutes=10))
+    assert sources == ["tweak", "fresh", "ml", "classic", "tweak", "fresh"]
+    ml_id = await db.scalar(select(AutopilotCandidate.id).where(AutopilotCandidate.source == "ml"))
+
+    # ml's turn again, same champion and settings: skipped, the next source starts instead
+    res = await service.tick(db, uid, at, q)
+    c = await db.get(AutopilotCandidate, res["started"])
+    assert c is not None and c.source == "classic"
+    msg = await db.scalar(
+        select(AutopilotLog.message)
+        .where(AutopilotLog.user_id == uid, AutopilotLog.kind == "launch")
+        .order_by(AutopilotLog.id.desc())
+        .limit(1)
+    )
+    assert msg is not None and f"same inputs as #{ml_id}" in msg
+    assert c.optimizer_run_id is not None
+    await _finish(db, c.optimizer_run_id, bad, at + timedelta(hours=2))
+
+    # a week later the data or the code may have changed: it runs again
+    later = datetime(2026, 12, 17, 0, 10, tzinfo=TORONTO)  # 8 days on, clear of the jobs
+    for _ in range(3):  # tweak, fresh, then ml
+        res = await service.tick(db, uid, later, q)
+        c = await db.get(AutopilotCandidate, res["started"])
+        assert c is not None and c.optimizer_run_id is not None
+        later += timedelta(hours=2, minutes=30)
+        if c.source == "ml":
+            break
+        await _finish(db, c.optimizer_run_id, bad, later - timedelta(minutes=10))
+    assert c.source == "ml"

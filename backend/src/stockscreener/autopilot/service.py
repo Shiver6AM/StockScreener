@@ -2,7 +2,8 @@
 the gates, new experiments on a schedule, and the Discord summaries."""
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from typing import Any, Literal
 
@@ -62,6 +63,7 @@ from stockscreener.db.models import (
     PaperPosition,
     ResearchRun,
 )
+from stockscreener.db.session import get_engine
 from stockscreener.markets import MARKETS, Market, display_symbol, parse_symbol
 from stockscreener.optimize import memory as search_memory
 from stockscreener.optimize.config import OptimizerSpec
@@ -1286,7 +1288,32 @@ async def queue_progress_alerts(
 # ---------------------------------------------------------------- the job
 
 
+TICK_LOCK = 7_170_000  # advisory lock key base (+ user id)
+
+
+@asynccontextmanager
+async def _one_tick_at_a_time(user_id: int) -> AsyncIterator[None]:
+    """Ticks overlap: the half-hourly cron, and one queued after every finished run (a
+    duplicate copy of a run's job queues one too). Two ticks at once both saw the same
+    finished run and judged it twice. The lock is held on a connection of its own, because
+    a tick commits many times along the way; it is released if the worker dies."""
+    async with get_engine().connect() as conn:
+        key = {"k": TICK_LOCK + user_id}
+        await conn.execute(text("SELECT pg_advisory_lock(:k)"), key)
+        await conn.commit()
+        try:
+            yield
+        finally:
+            await conn.execute(text("SELECT pg_advisory_unlock(:k)"), key)
+            await conn.commit()
+
+
 async def tick(db: AsyncSession, user_id: int, now: datetime, enqueue: Enqueue) -> dict[str, Any]:
+    async with _one_tick_at_a_time(user_id):
+        return await _tick(db, user_id, now, enqueue)
+
+
+async def _tick(db: AsyncSession, user_id: int, now: datetime, enqueue: Enqueue) -> dict[str, Any]:
     st = await get_settings(db, user_id)
     if not st.enabled:
         return {"skipped": "off"}

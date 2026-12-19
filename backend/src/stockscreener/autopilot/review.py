@@ -9,13 +9,16 @@ toward its goal, at a size that is cheap to read often (~50 KB):
   its paper record;
 - the last `RECENT` challengers in full (minus the stored config), older ones in one line;
 - the last `RUNS` optimizer runs with their checks, without the deep-search details;
-- research runs and the log in short form.
+- research runs and the log in short form;
+- what the deep searches learned about the weights, all on design years (`weight_findings`
+  across every run, `deep_learned` per recent run): which weights moved the result most when
+  moved alone, which way, and whether pairs of them interact.
 
 `publish` sends it to a private GitHub repository (`providers/github.py`), one commit per
 change, so each review can compare with the previous file. Nothing secret is in it.
 """
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from typing import Any
 
@@ -29,6 +32,8 @@ REVIEW_VERSION = 1
 RECENT = 8  # challengers kept in full
 RUNS = 4  # optimizer runs kept with their checks
 LOG = 40  # latest log entries
+LEARN_KNOBS = 8  # most influential weights kept per run (moved one at a time)
+FINDINGS = 15  # weights kept in the summary across runs
 SUMMARY_KEYS = (
     "checks",
     "acceptance",
@@ -71,10 +76,121 @@ def _run(r: Mapping[str, Any]) -> dict[str, Any]:
         kept: dict[str, Any] = {k: summary[k] for k in SUMMARY_KEYS if k in summary}
         if isinstance(deep, Mapping):
             kept["deep_walk_forward"] = deep.get("walk_forward")
+            learned = _learned(deep)
+            if learned:
+                kept["deep_learned"] = learned
             if deep.get("recalled") is not None:
                 kept["deep_recalled"] = deep["recalled"]
         out["summary"] = kept
     return out
+
+
+def _direction(knob: Mapping[str, Any]) -> str | None:
+    """Where the best value sat, moving this weight alone: above, below or at the model's."""
+    best, base = knob.get("best"), knob.get("base")
+    if not isinstance(best, int | float) or not isinstance(base, int | float):
+        return None
+    if abs(best - base) < 1e-9:
+        return "same"
+    return "higher" if best > base else "lower"
+
+
+def _pair(p: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A pair of weights moved together: the best combination, how much the result spread,
+    and whether the best value of one depends on the other (they interact)."""
+    xs, ys, z = p.get("x_values") or [], p.get("y_values") or [], p.get("ic") or []
+    cells = [
+        (v, i, j)
+        for j, row in enumerate(z)
+        for i, v in enumerate(row or [])
+        if isinstance(v, int | float) and i < len(xs) and j < len(ys)
+    ]
+    if not cells:
+        return None
+    top = max(cells)
+    best_x_by_y = []
+    for j, row in enumerate(z):
+        ok = [(v, i) for i, v in enumerate(row or []) if isinstance(v, int | float) and i < len(xs)]
+        if ok and j < len(ys):
+            best_x_by_y.append([ys[j], xs[max(ok)[1]]])
+    return {
+        "x": p.get("x"),
+        "y": p.get("y"),
+        "best": {"x": xs[top[1]], "y": ys[top[2]], "ic": top[0]},
+        "spread": round(top[0] - min(c[0] for c in cells), 4),
+        "best_x_by_y": best_x_by_y,
+        "interact": len({bx for _, bx in best_x_by_y}) > 1,
+    }
+
+
+def _learned(deep: Mapping[str, Any]) -> dict[str, Any] | None:
+    """What one deep search learned on the design years, in short (ADR 0022)."""
+    knobs = [k for k in deep.get("knobs") or [] if isinstance(k, Mapping)]
+    if not knobs:
+        return None
+    one = [
+        {
+            "weight": k.get("label"),
+            "kind": k.get("kind"),
+            "model": k.get("base_label"),
+            "best": k.get("best_label"),
+            "direction": _direction(k),
+            "spread": k.get("range"),
+            "curve": [
+                [lab, ic] for lab, ic in zip(k.get("labels") or [], k.get("ic") or [], strict=False)
+            ],
+        }
+        for k in knobs[:LEARN_KNOBS]
+    ]
+    chosen = deep.get("chosen") if isinstance(deep.get("chosen"), Mapping) else {}
+    return {
+        "one_at_a_time": one,
+        "pairs": [x for x in (_pair(p) for p in deep.get("pairs") or []) if x],
+        "chosen_changes": [
+            {k: c.get(k) for k in ("label", "from_label", "to_label")}
+            for c in (chosen or {}).get("changes") or []
+        ],
+        "used": deep.get("supported"),
+        "why_not": deep.get("why_not"),
+    }
+
+
+def weight_findings(runs: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """Across every optimizer run's deep search (design years): for each weight, in how many
+    runs it was tried, how much moving it alone changed the result on average, and which way
+    its best value pointed. The most influential first."""
+    acc: dict[str, dict[str, Any]] = {}
+    for r in runs:
+        summary = r.get("summary")
+        deep = summary.get("deep") if isinstance(summary, Mapping) else None
+        if not isinstance(deep, Mapping):
+            continue
+        for k in deep.get("knobs") or []:
+            if not isinstance(k, Mapping) or not isinstance(k.get("range"), int | float):
+                continue
+            a = acc.setdefault(
+                str(k.get("label")),
+                {
+                    "weight": k.get("label"),
+                    "kind": k.get("kind"),
+                    "runs": 0,
+                    "spreads": [],
+                    "higher": 0,
+                    "lower": 0,
+                    "same": 0,
+                },
+            )
+            a["runs"] += 1
+            a["spreads"].append(float(k["range"]))
+            d = _direction(k)
+            if d:
+                a[d] += 1
+    out = []
+    for a in acc.values():
+        spreads = a.pop("spreads")
+        out.append({**a, "mean_spread": round(sum(spreads) / len(spreads), 4)})
+    out.sort(key=lambda x: -x["mean_spread"])
+    return out[:FINDINGS]
 
 
 def compact_review(export: Mapping[str, Any]) -> dict[str, Any]:
@@ -109,6 +225,7 @@ def compact_review(export: Mapping[str, Any]) -> dict[str, Any]:
         "candidates_older": [_short_candidate(c) for c in cands[:-RECENT]],
         "running": export.get("running"),
         "optimizer_runs_recent": [_run(r) for r in runs[-RUNS:]],
+        "weight_findings": weight_findings(runs),
         "research_runs": [
             {k: r.get(k) for k in ("id", "name", "status", "error", "created_at", "minutes")}
             for r in export.get("research_runs") or []

@@ -149,3 +149,92 @@ async def test_publish_commits_only_changes_and_never_to_a_public_repo(
     with pytest.raises(ProviderError, match="public"):
         await review.publish(None, 1, public.files_api())  # type: ignore[arg-type]
     assert public.puts == []
+
+
+def _deep(trend_best: float, ic: list[float | None]) -> dict[str, object]:
+    return {
+        "knobs": [
+            {
+                "knob": "technical:trend",
+                "label": "Trend (technical)",
+                "kind": "group",
+                "base": 1.0,
+                "values": [0.0, 1.0, 2.0],
+                "labels": ["0", "1", "2"],
+                "base_label": "1",
+                "ic": ic,
+                "range": 0.02,
+                "best": trend_best,
+                "best_label": f"{trend_best:g}",
+            },
+            {
+                "knob": "fundamental:valuation",
+                "label": "Valuation (fundamental)",
+                "kind": "group",
+                "base": 1.0,
+                "values": [0.0, 1.0, 2.0],
+                "labels": ["0", "1", "2"],
+                "base_label": "1",
+                "ic": [0.03, 0.031, 0.03],
+                "range": 0.001,
+                "best": 1.0,
+                "best_label": "1",
+            },
+        ],
+        "pairs": [
+            {
+                "x": "Trend (technical)",
+                "y": "Valuation (fundamental)",
+                "x_values": [0.0, 1.0, 2.0],
+                "y_values": [0.0, 2.0],
+                # with no valuation weight, trend is best at 2; with a lot, at 0: they interact
+                "ic": [[0.01, 0.02, 0.03], [0.04, 0.02, 0.01]],
+            }
+        ],
+        "chosen": {"changes": [{"label": "Trend (technical)", "from_label": "1", "to_label": "2"}]},
+        "supported": False,
+        "why_not": "The year-by-year check doesn't back it.",
+    }
+
+
+def test_deep_learned_describes_weights_alone_and_in_pairs() -> None:
+    out = review._learned(_deep(2.0, [0.01, 0.02, 0.03]))
+    assert out is not None
+    trend = out["one_at_a_time"][0]
+    assert trend["weight"] == "Trend (technical)" and trend["direction"] == "higher"
+    assert trend["curve"] == [["0", 0.01], ["1", 0.02], ["2", 0.03]]
+    assert out["one_at_a_time"][1]["direction"] == "same"
+    pair = out["pairs"][0]
+    assert pair["best"] == {"x": 0.0, "y": 2.0, "ic": 0.04}
+    assert pair["best_x_by_y"] == [[0.0, 2.0], [2.0, 0.0]] and pair["interact"] is True
+    assert pair["spread"] == 0.03
+    assert out["chosen_changes"] == [
+        {"label": "Trend (technical)", "from_label": "1", "to_label": "2"}
+    ]
+    assert out["used"] is False and "year-by-year" in out["why_not"]
+    assert review._learned({"walk_forward": {}}) is None
+
+
+def test_weight_findings_across_runs() -> None:
+    runs = [
+        {"summary": {"deep": _deep(2.0, [0.01, 0.02, 0.03])}},
+        {"summary": {"deep": _deep(0.0, [0.03, 0.02, 0.01])}},
+        {"summary": {"checks": []}},  # no deep search (machine learning)
+        {"summary": None},
+    ]
+    found = review.weight_findings(runs)
+    assert [f["weight"] for f in found] == ["Trend (technical)", "Valuation (fundamental)"]
+    trend = found[0]
+    assert trend["runs"] == 2 and trend["higher"] == 1 and trend["lower"] == 1
+    assert trend["mean_spread"] == 0.02
+    assert found[1]["same"] == 2
+
+
+def test_compact_review_carries_the_weight_findings() -> None:
+    ex = _export()
+    for r in ex["optimizer_runs"]:  # type: ignore[union-attr]
+        r["summary"]["deep"] = {**_deep(2.0, [0.01, 0.02, 0.03]), "walk_forward": {"t": 1}}  # type: ignore[index]
+    r = review.compact_review(ex)
+    assert r["weight_findings"][0]["runs"] == 7
+    learned = r["optimizer_runs_recent"][0]["summary"]["deep_learned"]
+    assert learned["one_at_a_time"][0]["best"] == "2"

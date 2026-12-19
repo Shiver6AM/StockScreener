@@ -310,3 +310,45 @@ async def test_autopilot_skips_a_repeat(db: AsyncSession) -> None:
             break
         await _finish(db, c.optimizer_run_id, bad, later - timedelta(minutes=10))
     assert c.source == "ml"
+
+
+async def test_overlapping_ticks_judge_a_run_once(db: AsyncSession) -> None:
+    """The cron's tick and one queued after a run can overlap: one at a time per user, so a
+    finished run is judged (and logged) once, and only one next experiment starts."""
+    import asyncio
+
+    from stockscreener.db.session import get_sessionmaker
+
+    u = await auth.create_user(db, email="two@example.com", display_name="two", password="x" * 12)
+    uid = u.id
+    await ensure_default_profiles(db, uid)
+    await service.update_settings(db, uid, SettingsIn(enabled=True, base_currency="USD"), TUE)
+    q = Queue()
+    res = await service.tick(db, uid, TUE, q)
+    c = await db.get(AutopilotCandidate, res["started"])
+    assert c is not None and c.optimizer_run_id is not None
+    c_id = c.id
+    bad = _passing_summary()
+    bad["acceptance"][5]["passed"] = False
+    at = TUE + timedelta(hours=3)
+    await _finish(db, c.optimizer_run_id, bad, at - timedelta(minutes=5))
+
+    async def one() -> dict[str, Any]:
+        async with get_sessionmaker()() as s:
+            return await service.tick(s, uid, at, q)
+
+    await asyncio.gather(one(), one())
+    rejected = (
+        await db.scalars(
+            select(AutopilotLog.id).where(
+                AutopilotLog.candidate_id == c_id, AutopilotLog.kind == "rejected"
+            )
+        )
+    ).all()
+    assert len(rejected) == 1
+    n = await db.scalar(
+        select(func.count())
+        .select_from(AutopilotCandidate)
+        .where(AutopilotCandidate.user_id == uid)
+    )
+    assert n == 2  # the first experiment and exactly one next one

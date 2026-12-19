@@ -249,10 +249,19 @@ read Autopilot's results and comment, like a person reviewing the export (ADR 00
    - steady, not jumpy, weights;
    - and check that the machinery works (failures, stuck runs, checks that look broken).
    Also read `maintenance/ledger.md` in the review repository: the changes already made.
-5. Post **one short comment** (plain language, at most about 15 lines) on the issue
+5. Post **one short comment** (plain language, at most about 20 lines) on the issue
    "Autopilot reviews" in the review repository. Create the issue if it doesn't exist. Say
    what got better or worse since last time, whether it is on track, and anything the owner
-   should do.
+   should do. End it with a short part, **What the search is learning about the weights**
+   (about 4–6 lines), so the owner can follow what moving the sliders does. Use
+   `weight_findings` (every run) and each recent run's `deep_learned` (design years only):
+   - which weights change the result most when moved on their own, and which way their best
+     value points (up, down, or where the model has it), and whether runs agree;
+   - pairs that interact (the best value of one depends on the other) or don't;
+   - whether the search's suggested changes were used, and if not, why (usually the
+     year-by-year check didn't back them, so the model kept its weights).
+   Say it in plain words, without long lists of numbers. If nothing new was learned, say so
+   in one line.
 6. Changes to StockScreener follow "Autonomous maintenance" below. StockScreener is public:
    a pull request, commit or ADR must not quote review data (weights, cash, trades,
    results); describe the problem in general terms.

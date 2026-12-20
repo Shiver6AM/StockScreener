@@ -86,11 +86,22 @@ def _run(r: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _direction(knob: Mapping[str, Any]) -> str | None:
-    """Where the best value sat, moving this weight alone: above, below or at the model's."""
+    """Where the best value sat, moving this weight alone: above, below or at the model's.
+    "same" also when the model's own value does as well as the best (a flat curve: the
+    search reports the first of several equal values, which isn't a direction)."""
     best, base = knob.get("best"), knob.get("base")
     if not isinstance(best, int | float) or not isinstance(base, int | float):
         return None
     if abs(best - base) < 1e-9:
+        return "same"
+    values, ics = knob.get("values") or [], knob.get("ic") or []
+    at_base = [
+        ic
+        for v, ic in zip(values, ics, strict=False)
+        if isinstance(v, int | float) and abs(v - base) < 1e-9 and isinstance(ic, int | float)
+    ]
+    top = max((ic for ic in ics if isinstance(ic, int | float)), default=None)
+    if at_base and top is not None and top - at_base[0] < 1e-9:
         return "same"
     return "higher" if best > base else "lower"
 

@@ -154,6 +154,7 @@ def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None)
         seed=ctx.spec.seed,
         memory=ctx.spec.memory,
         h=ctx.h,
+        pick=ctx.spec.deep_pick,
     )
     res["check"] = check
     picks = res.pop("folds", None) or {}
@@ -161,9 +162,23 @@ def run_deep(ctx: Context, rows: pl.DataFrame, progress: Progress | None = None)
         ctx.deep = res
         return rows
     point = res.pop("point")
-    cfg = config_of(ctx.current, point, "Deep search (R10a).")
-    # chosen only if the year-by-year check backs it (else reported, not used)
-    ctx.cands.append(Candidate("deep", "Deep search", cfg, "base", selectable=res["supported"]))
+    lessons = ctx.spec.deep_pick == "lessons"
+    cfg = config_of(
+        ctx.current,
+        point,
+        "Lessons of the deep search (ADR 0026)." if lessons else "Deep search (R10a).",
+    )
+    # chosen only if the year-by-year check backs it (else reported, not used); lessons are
+    # always tested as they are: the year-by-year judge and the checks decide (ADR 0026)
+    ctx.cands.append(
+        Candidate(
+            "deep",
+            "Lessons of the deep search" if lessons else "Deep search",
+            cfg,
+            "base",
+            selectable=lessons or res["supported"],
+        )
+    )
     ctx.deep = res
     w = (ctx.current.category_weight("technical"), ctx.current.category_weight("fundamental"))
     ctx.folds = wf_judge.folds(rows, readings, picks, w, windows(ctx.splits, ctx.start, ctx.end))

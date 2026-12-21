@@ -139,13 +139,14 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     ch_acct = await db.get(PaperAccount, c1_acct)
     assert ch_acct is not None and ch_acct.strategy is not None
     assert ch_acct.strategy["max_positions"] == 8 and ch_acct.strategy["initial_capital"] == 50_000
-    # and the next source ("fresh", every indicator on) started
-    fresh = await db.scalar(select(AutopilotCandidate).where(AutopilotCandidate.source == "fresh"))
+    # and the next source ("lessons", from the champion, ADR 0026) started
+    fresh = await db.scalar(
+        select(AutopilotCandidate).where(AutopilotCandidate.source == "lessons")
+    )
     assert fresh is not None and fresh.status == "optimizing"
     fresh_run = await db.get(OptimizerRun, fresh.optimizer_run_id)
     assert fresh_run is not None
-    groups = fresh_run.model_config_snapshot["categories"]["technical"]["groups"]  # type: ignore[index]
-    assert all(g["weight"] == 1.0 for g in groups.values())
+    assert fresh_run.spec["deep_pick"] == "lessons" and fresh_run.spec["deep"]
     # it builds on the first run: its best weightings, and its trials counted (ADR 0022)
     assert fresh_run.spec["prior_trials"] == 120
     mem = fresh_run.spec["memory"]
@@ -196,7 +197,9 @@ async def test_autopilot_flow(client: httpx.AsyncClient, db: AsyncSession) -> No
     c1 = await db.get(AutopilotCandidate, c1_id)
     assert c1 is not None and c1.status == "promoted"
     assert c1.paper is not None and c1.paper["prob_vs_champion"] >= 0.9
-    fresh = await db.scalar(select(AutopilotCandidate).where(AutopilotCandidate.source == "fresh"))
+    fresh = await db.scalar(
+        select(AutopilotCandidate).where(AutopilotCandidate.source == "lessons")
+    )
     assert fresh is not None and fresh.status == "rejected" and "check 5" in (fresh.reason or "")
     # the champion profile got a new version (the old one stays); its account takes the rules
     versions = (
@@ -275,33 +278,40 @@ async def test_autopilot_skips_a_repeat(db: AsyncSession) -> None:
     q = Queue()
     at = TUE
     sources: list[str] = []
-    for _ in range(6):  # tweak, fresh, ml, classic, tweak, fresh
+    for _ in range(6):  # tweak, lessons, fresh, ml, classic, tweak
         res = await service.tick(db, uid, at, q)
         c = await db.get(AutopilotCandidate, res["started"])
         assert c is not None and c.optimizer_run_id is not None
         sources.append(c.source)
         at += timedelta(hours=2, minutes=30)
         await _finish(db, c.optimizer_run_id, bad, at - timedelta(minutes=10))
-    assert sources == ["tweak", "fresh", "ml", "classic", "tweak", "fresh"]
-    ml_id = await db.scalar(select(AutopilotCandidate.id).where(AutopilotCandidate.source == "ml"))
+    assert sources == ["tweak", "lessons", "fresh", "ml", "classic", "tweak"]
 
-    # ml's turn again, same champion and settings: skipped, the next source starts instead
-    res = await service.tick(db, uid, at, q)
-    c = await db.get(AutopilotCandidate, res["started"])
-    assert c is not None and c.source == "classic"
-    msg = await db.scalar(
-        select(AutopilotLog.message)
-        .where(AutopilotLog.user_id == uid, AutopilotLog.kind == "launch")
-        .order_by(AutopilotLog.id.desc())
-        .limit(1)
-    )
-    assert msg is not None and f"same inputs as #{ml_id}" in msg
-    assert c.optimizer_run_id is not None
-    await _finish(db, c.optimizer_run_id, bad, at + timedelta(hours=2))
+    # lessons' turn, then ml's, with the same champion and settings: each is skipped, the
+    # next source starts instead (lessons have no random points either, ADR 0026)
+    for src, then in (("lessons", "fresh"), ("ml", "classic")):
+        if src == "ml":
+            at = TUE + timedelta(days=1)  # after the evening jobs' protected window
+        src_id = await db.scalar(
+            select(AutopilotCandidate.id).where(AutopilotCandidate.source == src)
+        )
+        res = await service.tick(db, uid, at, q)
+        c = await db.get(AutopilotCandidate, res["started"])
+        assert c is not None and c.source == then
+        msg = await db.scalar(
+            select(AutopilotLog.message)
+            .where(AutopilotLog.user_id == uid, AutopilotLog.kind == "launch")
+            .order_by(AutopilotLog.id.desc())
+            .limit(1)
+        )
+        assert msg is not None and f"same inputs as #{src_id}" in msg
+        assert c.optimizer_run_id is not None
+        at += timedelta(hours=2, minutes=30)
+        await _finish(db, c.optimizer_run_id, bad, at - timedelta(minutes=10))
 
     # a week later the data or the code may have changed: it runs again
     later = datetime(2026, 12, 17, 0, 10, tzinfo=TORONTO)  # 8 days on, clear of the jobs
-    for _ in range(3):  # tweak, fresh, then ml
+    for _ in range(4):  # tweak, lessons, fresh, then ml
         res = await service.tick(db, uid, later, q)
         c = await db.get(AutopilotCandidate, res["started"])
         assert c is not None and c.optimizer_run_id is not None

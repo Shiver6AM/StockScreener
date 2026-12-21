@@ -22,6 +22,12 @@ these are guided points: never part of the walk-forward, whose "pick the best fr
 years" must use unguided points only. The run passes its own best weightings and knob ranges
 on (`memory` in the result).
 
+Lessons (`pick="lessons"`, ADR 0026): instead of searching for a peak and moving half way to
+it, every knob is set at once to the value that did best moved alone (step 1), and the model
+is then tested as it is. The same rule is re-applied for each walk-forward and judge year on
+the months known before that year, so the year-by-year record never sees later data. No
+random or guided points and no memory: the result doesn't depend on the seed.
+
 Every point is judged by its composite's IC on the design years (validation IC is reported
 for a few points, never used to choose). The chosen weighting then goes through the
 optimizer's usual rules search and checks, which count every point tried here.
@@ -66,6 +72,10 @@ MEMORY_STARTS = 2  # extra guided searches, from the best remembered weightings
 MORE_STARTS = 3  # ... up to this many more once the memory is mature
 MATURE_RUNS = 10  # earlier runs before the search is as narrow as it gets
 EXPLORE_FLOOR = 1 / 3  # share of the random budget always spent exploring widely
+PICKS = ("plateau", "lessons")
+# lessons: a knob moves only when its best value alone beats the model's own value by this
+# much (mean daily IC); a flat curve keeps the model's value
+LESSON_MIN = 1e-4
 
 
 @dataclass(frozen=True)
@@ -429,6 +439,48 @@ def picks(
     return out
 
 
+def lessons(base: Point, ks: list[Knob], s: Search, months: np.ndarray | None = None) -> Point:
+    """Every knob at the value that did best moved alone (the rest at `base`), judged on
+    `months` (all design months when None); a knob whose best doesn't beat `base` by
+    LESSON_MIN keeps its value. Every group at the floor at least."""
+
+    def ic(p: Point) -> float:
+        e = s(p)
+        return e.design if months is None else e.before(months)
+
+    at_base = ic(base)
+    out = dict(base)
+    if math.isnan(at_base):
+        return out
+    for kn in ks:
+        tried = [(ic(_with(base, kn.key, v)), v) for v in kn.grid]
+        ok = [(i, v) for i, v in tried if not math.isnan(i)]
+        if not ok:
+            continue
+        top, v = max(ok, key=lambda x: x[0])  # the first of equal values
+        if top - at_base > LESSON_MIN:
+            out[kn.key] = v
+    for k in out:
+        if k.startswith("g:"):
+            out[k] = max(out[k], GROUP_FLOOR)
+    return out
+
+
+def lesson_picks(
+    base: Point, ks: list[Knob], s: Search, years: list[int], h: int, design_only: bool
+) -> dict[int, Point]:
+    """`picks` for lessons: for each year, the lessons on the months whose forward returns
+    were all known before it began (design months only when `design_only`)."""
+    out: dict[int, Point] = {}
+    for y in years:
+        months = s.panel.known_before(y, purge_days(h))
+        if design_only:
+            months &= s.panel.design_month
+        if months.any():
+            out[y] = lessons(base, ks, s, months)
+    return out
+
+
 def judge_years(s: Search) -> list[int]:
     """The years the walk-forward judge trades: after the first few design years, up to the
     last validation year (never the holdout)."""
@@ -448,6 +500,13 @@ def walk_forward(
     if len(yrs) <= WF_MIN_YEARS or not points:
         return None
     chosen = picks(points, s, yrs[WF_MIN_YEARS:], h, design_only=True)
+    return year_by_year(chosen, s, current, len(points))
+
+
+def year_by_year(
+    chosen: dict[int, Point], s: Search, current: Point, points: int
+) -> dict[str, Any] | None:
+    """Each year's pick's IC in that year, against the current model's."""
     cur = s(current)
     rows = []
     for y, p in chosen.items():
@@ -467,7 +526,7 @@ def walk_forward(
         "mean_diff": round(float(d.mean()), 4),
         "t": _r(t, 2),
         "better_years": int((d > 0).sum()),
-        "points": len(points),
+        "points": points,
     }
 
 
@@ -503,10 +562,19 @@ def run(
     seed: int = SEED,
     memory: SearchMemory | None = None,
     h: int = 0,
+    pick: str = "plateau",
 ) -> dict[str, Any]:
     """rows: pass 1's sample rows with the captured readings (fast.capture) and `target`
-    (the forward return over `h` sessions)."""
+    (the forward return over `h` sessions). `pick`: plateau (search, then move part of the
+    way) or lessons (every knob at its best alone; see the module notes)."""
+    if pick not in PICKS:
+        raise ValueError(f"pick must be one of {PICKS}")
+    as_lessons = pick == "lessons"
+    if as_lessons:
+        memory = None  # lessons come from this run's own sweeps only
     eff = EFFORT.get(size, EFFORT["full"])
+    if as_lessons:
+        eff = Effort(0, 0, 0, 1)
 
     def prog(frac: float, stage: str) -> None:
         if progress:
@@ -629,18 +697,37 @@ def run(
 
     # 4. choose: plateau among the best, then shrink
     seen = {s.key(p): p for p in [*unguided, *[dict(k) for k in s.cache]]}
-    best = sorted(seen.values(), key=s.design, reverse=True)[: eff.top]
+    best = (
+        [lessons(base, ks, s)]
+        if as_lessons
+        else sorted(seen.values(), key=s.design, reverse=True)[: eff.top]
+    )
     plateau: dict[tuple[tuple[str, float], ...], float] = {}
     for i, p in enumerate(best):
         vals = [s.design(q) for q in [p, *_neighbours(p, ks)]]
         plateau[s.key(p)] = sum(vals) / len(vals)
         prog(0.8 + 0.15 * (i + 1) / len(best), f"Deep search: plateau {i + 1}/{len(best)}")
     peak = max(best, key=lambda p: plateau[s.key(p)])
-    chosen = settle(shrink(peak, base, ks), base)
-    wf = walk_forward(unguided, s, base, h)  # unguided only: never the remembered points
-    # the walk-forward judge's weightings: one per year, re-picked on the years before it
-    # (validation years included once they are past; unguided points only)
-    folds = picks(unguided, s, judge_years(s), h, design_only=False)
+    if as_lessons:
+        chosen = peak
+        yrs = s.panel.design_years
+        wf = (
+            year_by_year(
+                lesson_picks(base, ks, s, yrs[WF_MIN_YEARS:], h, design_only=True),
+                s,
+                base,
+                len(unguided),
+            )
+            if len(yrs) > WF_MIN_YEARS
+            else None
+        )
+        folds = lesson_picks(base, ks, s, judge_years(s), h, design_only=False)
+    else:
+        chosen = settle(shrink(peak, base, ks), base)
+        wf = walk_forward(unguided, s, base, h)  # unguided only: never the remembered points
+        # the walk-forward judge's weightings: one per year, re-picked on the years before
+        # it (validation years included once they are past; unguided points only)
+        folds = picks(unguided, s, judge_years(s), h, design_only=False)
     supported, why_not = wf_supports(wf)
     prog(1.0, "Deep search: done")
 
@@ -674,6 +761,7 @@ def run(
         "supported": supported,
         "why_not": why_not,
         "seed": seed,
+        "pick": pick,
         "evaluated": len(s.cache),
         "knob_count": len(ks),
         "point": chosen,

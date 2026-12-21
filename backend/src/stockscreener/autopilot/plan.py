@@ -12,13 +12,16 @@ from stockscreener.research.config import all_on
 from stockscreener.scoring.catalog import CATEGORIES, GROUPS
 from stockscreener.scoring.config import CategoryConfig, GroupConfig, Horizon, ModelConfig
 
-# tweak: deep search from the champion; fresh: from every indicator at weight 1, so the
-# search can't narrow itself; research: a research run's suggestion, then the optimizer;
-# classic: well-known recipes as starting points; ml: a machine-learning model (A3)
-SOURCES = ("tweak", "fresh", "ml", "research", "classic")
+# tweak: deep search from the champion; lessons: from the champion, every weight set to its
+# best value moved alone and tested as it is (ADR 0026); fresh: from every indicator at
+# weight 1, so the search can't narrow itself; research: a research run's suggestion, then
+# the optimizer; classic: well-known recipes as starting points; ml: a machine-learning
+# model (A3)
+SOURCES = ("tweak", "lessons", "fresh", "ml", "research", "classic")
 WEEKEND_ONLY = frozenset({"research"})
 SOURCE_LABELS = {
     "tweak": "Fine-tune the champion",
+    "lessons": "Apply what the searches learned (each weight at its best)",
     "fresh": "Fresh search over every indicator",
     "ml": "Machine-learning model (decision trees)",
     "research": "Research run, then optimize its suggestion",
@@ -57,7 +60,8 @@ def next_experiment(
 
 
 # Repeats (ADR 0025). A run whose result doesn't depend on its seed (a machine-learning run:
-# the trees, the trading-rule search and the checks all use fixed seeds) gives the same answer
+# the trees, the trading-rule search and the checks all use fixed seeds; a lessons run, which
+# has no random points, ADR 0026) gives the same answer
 # again when its inputs are the same, so it is skipped. Left out of the comparison: the seed;
 # `prior_trials`, which only raises the deflated-Sharpe bar (a stricter rerun of a rejected
 # run can't pass); and `memory`, which machine-learning runs don't use. Deep-search runs use
@@ -70,7 +74,7 @@ NOT_INPUTS = frozenset({"seed", "prior_trials", "memory"})
 def inputs_key(spec: Mapping[str, object], snapshot: Mapping[str, object]) -> str | None:
     """A fingerprint of what decides a run's result (both as stored, JSON), or None when the
     result also depends on the run's seed."""
-    if not spec.get("ml"):
+    if not spec.get("ml") and spec.get("deep_pick") != "lessons":
         return None
     inputs = {"spec": {k: v for k, v in spec.items() if k not in NOT_INPUTS}, "model": snapshot}
     blob = json.dumps(inputs, sort_keys=True, separators=(",", ":"), default=str)

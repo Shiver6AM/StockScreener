@@ -22,6 +22,7 @@ STATUS_ICON = {
 }
 SOURCE = {
     "tweak": "Fine-tune the champion",
+    "lessons": "Apply what the searches learned",
     "fresh": "Fresh search (every indicator)",
     "research": "Research, then optimize",
     "classic": "Classic recipe",

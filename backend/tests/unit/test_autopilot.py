@@ -190,7 +190,8 @@ def test_next_experiment_rotates_and_respects_weeknights() -> None:
     weekend = datetime(2026, 12, 12, 13, 5, tzinfo=TORONTO)  # Saturday
     # every run is full, with indicator settings
     assert plan.next_experiment([], weeknight) == plan.Experiment("tweak", "full", True)
-    assert plan.next_experiment(["tweak"], weeknight).source == "fresh"
+    assert plan.next_experiment(["tweak"], weeknight).source == "lessons"
+    assert plan.next_experiment(["lessons"], weeknight).source == "fresh"
     assert plan.next_experiment(["tweak", "fresh"], weeknight).source == "ml"
     assert plan.next_experiment(["fresh", "ml"], weeknight).source == "classic"  # no research
     e = plan.next_experiment(["tweak", "fresh", "ml"], weekend)
@@ -221,6 +222,11 @@ def test_inputs_key_ignores_seed_and_trials_but_not_settings() -> None:
     assert plan.inputs_key(ml, other.model_dump(mode="json")) != key
     # deep-search runs depend on their seed: never repeats
     assert plan.inputs_key({**ml, "ml": False}, snap) is None
+    # ... except lessons, which has no random points (ADR 0026)
+    lessons = {**ml, "ml": False, "deep": True, "deep_pick": "lessons"}
+    key = plan.inputs_key(lessons, snap)
+    assert key is not None and plan.inputs_key({**lessons, "seed": 1}, snap) == key
+    assert plan.inputs_key({**lessons, "deep_pick": "plateau"}, snap) is None
 
 
 def test_repeat_of_finds_the_newest_recent_run_with_the_same_inputs() -> None:

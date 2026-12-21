@@ -457,7 +457,9 @@ places a real order.
 - **Decision log**: everything Autopilot started, rejected or promoted.
 
 ### How it decides
-1. **Where ideas come from**, in turn: fine-tune the champion; a fresh search starting with
+1. **Where ideas come from**, in turn: fine-tune the champion; apply what the searches keep
+   learning (every weight at the value that did best on its own, re-worked out for each
+   test year from earlier years only); a fresh search starting with
    every indicator switched on (so ideas dropped earlier get another chance); a research run
    (weekends); and classic recipes (momentum, quality and value, trend following).
 2. **Backtest checks** on years the search never saw, with your real costs ($9.99 a trade,

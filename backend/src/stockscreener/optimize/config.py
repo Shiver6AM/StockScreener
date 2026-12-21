@@ -50,6 +50,9 @@ class OptimizerSpec(BaseModel):
     # trading pace: rules that make more round trips (a buy and its sale) a year than this on
     # the design years aren't chosen; None = no limit
     max_trades_per_year: float | None = Field(default=None, ge=1, le=1000)
+    # how the deep search chooses: "plateau" = search widely, then move part of the way;
+    # "lessons" = every knob at its best value moved alone, tested as it is (ADR 0026)
+    deep_pick: Literal["plateau", "lessons"] = "plateau"
     # the deep search's random points (Autopilot varies it so no two runs are the same)
     seed: int = Field(default=7, ge=0)
     # Autopilot's search memory (ADR 0022): the best weightings earlier runs on the same data

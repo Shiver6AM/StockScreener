@@ -50,6 +50,7 @@ These goals come from the owner's answers on 2026-12-05.
 | Source | What it is | Why |
 |---|---|---|
 | `tweak` | Optimizer deep search starting from the champion | Small, safe improvements |
+| `lessons` | From the champion, every weight set at once to the value that did best moved alone (design years), tested as it is; re-derived for each year-by-year test year from earlier data only (ADR 0026) | Gives what the searches keep finding a full, honest test instead of a half step |
 | `fresh` | Optimizer deep search starting from every indicator at weight 1 (`all_on`) | Stops the search narrowing to whatever won last time. Signals dropped earlier get another chance. |
 | `ml` | Optimizer run that trains gradient-boosted trees on the design years instead of searching weights (A3) | Finds combinations of signals a weighted sum can't |
 | `research` | Research run (including gradient-boosted trees), then an optimizer run that starts from the research suggestion | Lets the data suggest the starting point |
@@ -177,8 +178,9 @@ allowance isn't touched. One experiment runs at a time.
   same settings, the same champion and the same rules it gives the same answer again. When
   its turn comes and an Autopilot run with the same inputs finished in the last 7 days, it is
   skipped and the next source starts; the launch log says so. After 7 days it runs again,
-  because new data or code may change the answer. Deep-search runs use their seed and the
-  search memory, so they always run.
+  because new data or code may change the answer. Lessons runs (ADR 0026) have no random
+  points, so they are fingerprinted and skipped the same way. Other deep-search runs use
+  their seed and the search memory, so they always run.
 - **Guards**:
   - at most 12 experiments a day;
   - after three failed runs in a row, a 6-hour pause;

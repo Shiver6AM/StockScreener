@@ -118,3 +118,22 @@ def test_folds_stop_at_the_validation_years() -> None:
     win = Windows((date(2008, 1, 2), date(2016, 12, 31)), (date(2017, 1, 1), date(2020, 12, 31)))
     fs = judge.folds(rows, FakeReadings(rows), picks, (1.0, 1.0), win)  # type: ignore[arg-type]
     assert all(f.frame.get_column("date").max() <= date(2020, 12, 31) for f in fs)  # type: ignore[operator]
+
+
+KNOB = [deep.Knob("w", "w", "signal", tuple(p["w"] for p in POINTS), 0.5)]
+
+
+def _lesson(rows: pl.DataFrame, year: int) -> dict[str, float]:
+    return deep.lesson_picks({"w": 0.5}, KNOB, _search(rows), [year], H, design_only=False)[year]
+
+
+def test_each_years_lessons_use_only_what_was_known() -> None:
+    """Lessons (ADR 0026) re-derived for each judge year read only earlier months."""
+    rows = _world()
+    for year in (2013, 2016, 2019):
+        base = _lesson(rows, year)
+        for seed in (1, 2):
+            assert _lesson(_later_changed(rows, year, seed), year) == base
+    # teeth: they follow the market (a predicts until 2014, b after)
+    assert _lesson(rows, 2013)["w"] == 0.0
+    assert _lesson(rows, 2020)["w"] > _lesson(rows, 2013)["w"]

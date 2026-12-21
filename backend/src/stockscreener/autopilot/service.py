@@ -389,6 +389,7 @@ def _spec(
         us_dividend_withholding_pct=TFSA_WITHHOLDING_PCT,
         deep=True,
         deep_indicators=exp.deep_indicators,
+        deep_pick="lessons" if exp.source == "lessons" else "plateau",
         # A3: train trees instead (also how a machine-learning champion is fine-tuned:
         # retrained; its weights aren't used)
         ml=exp.source == "ml" or snapshot.ml is not None,
@@ -779,7 +780,8 @@ async def launch(
         if run.spec.get("ml"):
             what = f"{exp.size} optimizer run training a machine-learning model"
         else:
-            what = f"{exp.size} optimizer run with deep search" + (
+            kind = "lessons of the deep search" if exp.source == "lessons" else "deep search"
+            what = f"{exp.size} optimizer run with {kind}" + (
                 " and indicator settings" if exp.deep_indicators else ""
             )
     msg = f"#{c.id} started: {label} ({what})."
@@ -798,7 +800,7 @@ def _starting_point(
     exp: Experiment, base: ModelConfig, history: Sequence[str]
 ) -> tuple[str, ModelConfig]:
     """The candidate's label and the model its run starts from."""
-    if exp.source in ("tweak", "ml"):
+    if exp.source in ("tweak", "lessons", "ml"):
         # ml: the champion's readings settings (half-lives, indicators); the trees are new
         return SOURCE_LABELS[exp.source], base
     if exp.source == "classic":

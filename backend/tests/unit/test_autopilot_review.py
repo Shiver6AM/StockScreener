@@ -238,3 +238,18 @@ def test_compact_review_carries_the_weight_findings() -> None:
     assert r["weight_findings"][0]["runs"] == 7
     learned = r["optimizer_runs_recent"][0]["summary"]["deep_learned"]
     assert learned["one_at_a_time"][0]["best"] == "2"
+
+
+def test_a_flat_curve_is_not_a_direction() -> None:
+    # every value from 0.25 up scores the same: the search names 0.25, but the model's own
+    # value does just as well
+    knob = {
+        "base": 3.0,
+        "best": 0.25,
+        "values": [0.0, 0.25, 1.0, 3.0],
+        "ic": [-0.02, 0.0137, 0.0137, 0.0137],
+    }
+    assert review._direction(knob) == "same"
+    assert review._direction({**knob, "ic": [-0.02, 0.02, 0.0137, 0.0137]}) == "lower"
+    # no reading at the model's value: fall back to where the best sits
+    assert review._direction({**knob, "base": 2.0}) == "lower"

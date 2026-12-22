@@ -1,6 +1,7 @@
 """report.md and summary.json for an optimizer run (same idea as the research kit)."""
 
 import json
+from collections.abc import Mapping
 from datetime import date
 from typing import Any
 
@@ -19,6 +20,35 @@ def _rules_dict(r: Rules) -> dict[str, Any]:
         "buy_at_or_above": r.entry,
         "sell_below": r.exit,
         "risk_rules": r.overlays(),
+    }
+
+
+def pair_brief(p: Mapping[str, Any]) -> dict[str, Any] | None:
+    """A pair of knobs moved together, in short (a few numbers instead of the whole grid):
+    the best combination, how much the result spread, the best value of one for each value
+    of the other, and whether they interact (that best value changes)."""
+    xs, ys, z = p.get("x_values") or [], p.get("y_values") or [], p.get("ic") or []
+    cells = [
+        (v, i, j)
+        for j, row in enumerate(z)
+        for i, v in enumerate(row or [])
+        if isinstance(v, int | float) and i < len(xs) and j < len(ys)
+    ]
+    if not cells:
+        return None
+    top = max(cells)
+    best_x_by_y = []
+    for j, row in enumerate(z):
+        ok = [(v, i) for i, v in enumerate(row or []) if isinstance(v, int | float) and i < len(xs)]
+        if ok and j < len(ys):
+            best_x_by_y.append([ys[j], xs[max(ok)[1]]])
+    return {
+        "x": p.get("x"),
+        "y": p.get("y"),
+        "best": {"x": xs[top[1]], "y": ys[top[2]], "ic": top[0]},
+        "spread": round(top[0] - min(c[0] for c in cells), 4),
+        "best_x_by_y": best_x_by_y,
+        "interact": len({bx for _, bx in best_x_by_y}) > 1,
     }
 
 
@@ -76,6 +106,11 @@ def build_summary(
     memory = None
     if res.get("deep"):
         out["deep"] = {**res["deep"], "knobs": res["deep"].get("knobs", [])[:DEEP_KNOBS]}
+        # pairs in short: a few numbers each, so they survive when the full grids below are
+        # cut for size (the review file reads them)
+        out["deep"]["pair_briefs"] = [
+            b for b in (pair_brief(p) for p in res["deep"].get("pairs") or []) if b
+        ]
         # the search memory (ADR 0022) is kept whole, outside the size budget below
         memory = out["deep"].pop("memory", None)
     if res.get("ml"):

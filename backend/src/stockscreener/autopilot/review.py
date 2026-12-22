@@ -25,6 +25,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from stockscreener.autopilot.export import build_export
+from stockscreener.optimize.report import pair_brief
 from stockscreener.providers.base import ProviderError
 from stockscreener.providers.github import GitHubFiles
 
@@ -106,34 +107,6 @@ def _direction(knob: Mapping[str, Any]) -> str | None:
     return "higher" if best > base else "lower"
 
 
-def _pair(p: Mapping[str, Any]) -> dict[str, Any] | None:
-    """A pair of weights moved together: the best combination, how much the result spread,
-    and whether the best value of one depends on the other (they interact)."""
-    xs, ys, z = p.get("x_values") or [], p.get("y_values") or [], p.get("ic") or []
-    cells = [
-        (v, i, j)
-        for j, row in enumerate(z)
-        for i, v in enumerate(row or [])
-        if isinstance(v, int | float) and i < len(xs) and j < len(ys)
-    ]
-    if not cells:
-        return None
-    top = max(cells)
-    best_x_by_y = []
-    for j, row in enumerate(z):
-        ok = [(v, i) for i, v in enumerate(row or []) if isinstance(v, int | float) and i < len(xs)]
-        if ok and j < len(ys):
-            best_x_by_y.append([ys[j], xs[max(ok)[1]]])
-    return {
-        "x": p.get("x"),
-        "y": p.get("y"),
-        "best": {"x": xs[top[1]], "y": ys[top[2]], "ic": top[0]},
-        "spread": round(top[0] - min(c[0] for c in cells), 4),
-        "best_x_by_y": best_x_by_y,
-        "interact": len({bx for _, bx in best_x_by_y}) > 1,
-    }
-
-
 def _learned(deep: Mapping[str, Any]) -> dict[str, Any] | None:
     """What one deep search learned on the design years, in short (ADR 0022)."""
     knobs = [k for k in deep.get("knobs") or [] if isinstance(k, Mapping)]
@@ -156,7 +129,8 @@ def _learned(deep: Mapping[str, Any]) -> dict[str, Any] | None:
     chosen = deep.get("chosen") if isinstance(deep.get("chosen"), Mapping) else {}
     return {
         "one_at_a_time": one,
-        "pairs": [x for x in (_pair(p) for p in deep.get("pairs") or []) if x],
+        "pairs": [x for x in (pair_brief(p) for p in deep.get("pairs") or []) if x]
+        or list(deep.get("pair_briefs") or []),
         "chosen_changes": [
             {k: c.get(k) for k in ("label", "from_label", "to_label")}
             for c in (chosen or {}).get("changes") or []

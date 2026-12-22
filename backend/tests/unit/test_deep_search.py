@@ -217,5 +217,8 @@ def test_deep_search_end_to_end() -> None:
     # the search memory (ADR 0022) is kept outside the size budget
     budgeted = {**summary, "deep": {k: v for k, v in summary["deep"].items() if k != "memory"}}
     assert size(budgeted) < 30_000 and "deep" in summary
+    # pairs in short survive even when the full grids are cut for size
+    briefs = summary["deep"]["pair_briefs"]
+    assert len(briefs) == len(deep["pairs"]) and {"x", "y", "best", "interact"} <= set(briefs[0])
     report = build_report(res, "Swing", date(2026, 1, 1), 40)
     assert "Deep search" in report

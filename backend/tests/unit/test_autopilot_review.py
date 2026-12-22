@@ -253,3 +253,11 @@ def test_a_flat_curve_is_not_a_direction() -> None:
     assert review._direction({**knob, "ic": [-0.02, 0.02, 0.0137, 0.0137]}) == "lower"
     # no reading at the model's value: fall back to where the best sits
     assert review._direction({**knob, "base": 2.0}) == "lower"
+
+
+def test_deep_learned_falls_back_to_pair_briefs() -> None:
+    # the stored summary dropped the full pair grids for size; the briefs are kept
+    deep = _deep(2.0, [0.01, 0.02, 0.03])
+    briefs = [review.pair_brief(p) for p in deep.pop("pairs")]  # type: ignore[attr-defined]
+    out = review._learned({**deep, "pair_briefs": briefs})
+    assert out is not None and out["pairs"] == briefs and out["pairs"][0]["interact"] is True
